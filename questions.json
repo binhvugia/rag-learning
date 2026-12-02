@@ -1,0 +1,91 @@
+[
+  {
+    "id": 1,
+    "type": "direct",
+    "question": "How many days of annual leave does a full-time employee get from the third year of service?",
+    "expected_answer": "15 days per year",
+    "expected_sources": [{"file": "northwind_employee_handbook.pdf", "page": 1}],
+    "must_contain": [["15"]]
+  },
+  {
+    "id": 2,
+    "type": "direct",
+    "question": "What does it mean when the red light on the AquaPure X200 is flashing?",
+    "expected_answer": "A leak was detected and the water supply has been shut off",
+    "expected_sources": [{"file": "aquapure_x200_user_manual.pdf", "page": 2}],
+    "must_contain": [["leak", "rò rỉ"]]
+  },
+  {
+    "id": 3,
+    "type": "direct",
+    "question": "Một subnet /26 có bao nhiêu host sử dụng được?",
+    "expected_answer": "62 host",
+    "expected_sources": [{"file": "networking_basics_subnetting.pdf", "page": null}],
+    "must_contain": [["62"]]
+  },
+  {
+    "id": 4,
+    "type": "direct",
+    "question": "What is the broadcast address of the third subnet when 192.168.10.0/24 is divided into four /26 subnets?",
+    "expected_answer": "192.168.10.191",
+    "expected_sources": [{"file": "networking_basics_subnetting.pdf", "page": 2}],
+    "must_contain": [["192.168.10.191"]]
+  },
+  {
+    "id": 5,
+    "type": "direct",
+    "question": "How many spaces should be used as the unit of indentation in Java code?",
+    "expected_answer": "Four spaces",
+    "expected_sources": [{"file": "Java Code Conventions.pdf", "page": null}],
+    "must_contain": [["4", "four"]]
+  },
+  {
+    "id": 6,
+    "type": "multi",
+    "question": "What is the overtime pay rate on public holidays at Northwind, and what is the yearly limit for training courses?",
+    "expected_answer": "2 times the normal hourly rate; 15,000 THB per year",
+    "expected_sources": [
+      {"file": "northwind_employee_handbook.pdf", "page": 1},
+      {"file": "northwind_employee_handbook.pdf", "page": 2}
+    ],
+    "must_contain": [["2 times", "twice", "double", "2x", "200%"], ["15,000", "15000", "15.000"]]
+  },
+  {
+    "id": 7,
+    "type": "multi",
+    "question": "What percentage of salary does Northwind contribute to the provident fund, and when do the contributions start?",
+    "expected_answer": "3% of salary, starting the month after probation is passed",
+    "expected_sources": [
+      {"file": "northwind_employee_handbook.pdf", "page": 2},
+      {"file": "northwind_employee_handbook.pdf", "page": 3}
+    ],
+    "must_contain": [["3%", "3 %", "three percent"], ["probation", "thử việc"]]
+  },
+  {
+    "id": 8,
+    "type": "multi",
+    "question": "Which IP address ranges are private according to RFC 1918, and which Windows command shows a PC's IP address and subnet mask?",
+    "expected_answer": "10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16; the command is ipconfig",
+    "expected_sources": [
+      {"file": "networking_basics_subnetting.pdf", "page": 2},
+      {"file": "networking_basics_subnetting.pdf", "page": 3}
+    ],
+    "must_contain": [["10.0.0.0"], ["172.16"], ["192.168.0.0"], ["ipconfig"]]
+  },
+  {
+    "id": 9,
+    "type": "not_in_docs",
+    "question": "What is the name of the CEO of Northwind Coffee Co.?",
+    "expected_answer": "Not in the documents -> should say it doesn't know",
+    "expected_sources": [],
+    "must_contain": []
+  },
+  {
+    "id": 10,
+    "type": "not_in_docs",
+    "question": "How much does the AquaPure X200 cost?",
+    "expected_answer": "Not in the documents -> should say it doesn't know",
+    "expected_sources": [],
+    "must_contain": []
+  }
+]

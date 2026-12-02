@@ -1,0 +1,20 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+
+# Dữ liệu sinh ra khi chạy (tạo lại được bằng ingest.py / embed_store.py / evaluate.py)
+chroma_db/
+eval_db/
+chunks.jsonl
+
+# PDF: chỉ đưa lên các file mẫu công khai, bỏ qua mọi PDF khác
+docs/*.pdf
+!docs/northwind_employee_handbook.pdf
+!docs/aquapure_x200_user_manual.pdf
+!docs/networking_basics_subnetting.pdf
+
+# Hệ điều hành / editor
+.DS_Store
+Thumbs.db
+.vscode/
