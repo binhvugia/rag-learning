@@ -36,3 +36,13 @@ def chat(messages):
         "options" :{"temperature": 0}
     })
     return data ["message"]["content"]
+
+def vision(prompt, image_b64, model=None):
+    """Send one image (base64) + a prompt to a vision model in Ollama. Used by ocr.py."""
+    data = _post("/api/chat", {
+        "model": model or config.OCR_VISION_MODEL,
+        "messages": [{"role": "user", "content": prompt, "images": [image_b64]}],
+        "stream": False,
+        "options": {"temperature": 0},
+    })
+    return data["message"]["content"]

@@ -7,12 +7,22 @@ __pycache__/
 chroma_db/
 eval_db/
 chunks.jsonl
+ocr_cache/
 
 # PDF: chỉ đưa lên các file mẫu công khai, bỏ qua mọi PDF khác
 docs/*.pdf
 !docs/northwind_employee_handbook.pdf
 !docs/aquapure_x200_user_manual.pdf
 !docs/networking_basics_subnetting.pdf
+
+# Ảnh trong docs/ (ảnh chụp ghi chép cá nhân): không đưa lên GitHub
+docs/*.png
+docs/*.jpg
+docs/*.jpeg
+docs/*.webp
+docs/*.bmp
+docs/*.tif
+docs/*.tiff
 
 # Hệ điều hành / editor
 .DS_Store

@@ -1,2 +1,4 @@
 pypdf>=4.0
 chromadb>=0.5
+pillow>=10.0        # OCR: open photos/scans and images inside scanned PDFs
+# pytesseract>=0.3  # only if OCR_ENGINE = "tesseract" (also install the Tesseract program)

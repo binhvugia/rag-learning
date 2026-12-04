@@ -22,10 +22,9 @@ import re
 from pathlib import Path
 
 import chromadb
-from pypdf import PdfReader
 
 import config
-from ingest import chunk_text, clean
+from ingest import chunk_text, load_pages
 from llm import chat, embed
 from query import SYSTEM_PROMPT, build_context
 
@@ -44,17 +43,17 @@ def get_collection(size, overlap):
         return col
 
     records = []
-    for pdf in sorted(Path(config.DOCS_DIR).glob("*.pdf")):
-        for page_no, page in enumerate(PdfReader(pdf).pages, start=1):
-            for i, chunk in enumerate(chunk_text(clean(page.extract_text() or ""), size, overlap)):
-                records.append({"id": f"{pdf.stem}-p{page_no}-c{i}", "text": chunk,
-                                "source": pdf.name, "page": page_no, "chunk": i})
+    for pg in load_pages():  # same reader as ingest.py, so scanned PDFs / images are OCR'd too (cached)
+        for i, chunk in enumerate(chunk_text(pg["text"], size, overlap)):
+            records.append({"id": f"{Path(pg['source']).stem}-p{pg['page']}-c{i}", "text": chunk,
+                            "source": pg["source"], "page": pg["page"], "chunk": i, "ocr": pg["ocr"]})
     print(f"Building index '{name}': {len(records)} chunks...")
     for start in range(0, len(records), 32):
         batch = records[start:start + 32]
         col.add(ids=[r["id"] for r in batch], documents=[r["text"] for r in batch],
                 embeddings=embed([r["text"] for r in batch]),
-                metadatas=[{"source": r["source"], "page": r["page"], "chunk": r["chunk"]} for r in batch])
+                metadatas=[{"source": r["source"], "page": r["page"], "chunk": r["chunk"], "ocr": r["ocr"]}
+                           for r in batch])
     return col
 
 

@@ -40,7 +40,8 @@ def main():
             ids=[r["id"] for r in batch],
             documents=[r["text"] for r in batch],
             embeddings=vectors,
-            metadatas=[{"source": r["source"], "page": r["page"], "chunk": r["chunk"]}
+            metadatas=[{"source": r["source"], "page": r["page"], "chunk": r["chunk"],
+                        "ocr": r.get("ocr", False)}
                        for r in batch],
         )
         print(f"Embedded {min(start + BATCH_SIZE, len(records))}/{len(records)}")

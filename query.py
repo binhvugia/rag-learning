@@ -24,7 +24,8 @@ Rules:
 def build_context(docs, metas):
     blocks = []
     for n, (doc, meta) in enumerate(zip(docs, metas), start=1):
-        blocks.append(f"[{n}] (source: {meta['source']}, page {meta['page']})\n{doc}")
+        ocr_note = ", read by OCR so it may contain recognition errors" if meta.get("ocr") else ""
+        blocks.append(f"[{n}] (source: {meta['source']}, page {meta['page']}{ocr_note})\n{doc}")
     return "\n\n".join(blocks)
 
 
@@ -51,7 +52,8 @@ def ask(collection, question, verbose=False):
 
     print(f"\n{answer}\n\nSources:")
     for n, (meta, d) in enumerate(zip(metas, dists), start=1):
-        print(f"  [{n}] {meta['source']}, page {meta['page']}  (distance {d:.3f})")
+        ocr_tag = "  [OCR]" if meta.get("ocr") else ""
+        print(f"  [{n}] {meta['source']}, page {meta['page']}  (distance {d:.3f}){ocr_tag}")
 
 
 def main():

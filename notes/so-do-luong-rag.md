@@ -9,6 +9,7 @@ flowchart TB
     subgraph IDX["1 - INDEXING: ingest.py + embed_store.py"]
         direction LR
         A["PDF trong docs/"] -->|"pypdf: đọc từng trang"| B["Text + metadata<br/>file, trang"]
+        S["PDF scan / ảnh<br/>trong docs/"] -->|"OCR: ocr.py<br/>qwen2.5vl hoặc Tesseract"| B
         B -->|"chunk 500 ký tự<br/>overlap 50"| C["Chunks<br/>chunks.jsonl"]
         C -->|"bge-m3 qua Ollama"| D["Vector 1024 chiều<br/>cho mỗi chunk"]
         D -->|"lưu vector + text + metadata"| E[("Chroma<br/>chroma_db/")]
@@ -30,6 +31,7 @@ flowchart TB
 | Bước | File | Làm gì |
 |---|---|---|
 | Load | `ingest.py` | Đọc text từng trang PDF bằng pypdf, làm sạch khoảng trắng |
+| OCR | `ocr.py` | Trang PDF scan (gần như không có text) và file ảnh: tiền xử lý ảnh rồi nhận dạng chữ |
 | Chunk | `ingest.py` | Cắt thành đoạn 500 ký tự, chồng lấn 50, giữ tên file và số trang |
 | Embed | `embed_store.py` + `llm.py` | Gửi từng chunk sang bge-m3 (Ollama), nhận vector 1024 số |
 | Store | `embed_store.py` | Lưu vector, text và metadata vào Chroma (khoảng cách cosine) |
