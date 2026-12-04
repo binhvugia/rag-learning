@@ -17,6 +17,7 @@ and re-running with only a different --top-k doesn't re-embed anything.
 """
 import argparse
 import csv
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -33,14 +34,31 @@ DONT_KNOW = ["don't know", "do not know", "not mentioned", "not provided", "no i
              "không biết", "không đề cập", "không có thông tin"]
 
 
+def docs_fingerprint(docs_dir=config.DOCS_DIR):
+    """Hash of every PDF / image in docs/ (name + content) and the OCR settings.
+    If any file is added, removed or changed, the fingerprint changes and the index is rebuilt."""
+    h = hashlib.sha256()
+    for f in sorted(Path(docs_dir).iterdir()):
+        if f.suffix.lower() == ".pdf" or f.suffix.lower() in config.IMAGE_EXTS:
+            h.update(f.name.encode("utf-8"))
+            h.update(hashlib.sha256(f.read_bytes()).digest())
+    h.update(f"{config.OCR_ENABLED}|{config.OCR_ENGINE}|{config.OCR_MIN_CHARS}".encode("utf-8"))
+    return h.hexdigest()
+
+
 def get_collection(size, overlap):
     client = chromadb.PersistentClient(path="eval_db")
     model = re.sub(r"[^a-zA-Z0-9]", "-", config.EMBED_MODEL)
     name = f"cs{size}-ov{overlap}-{model}"
-    col = client.get_or_create_collection(name, metadata={"hnsw:space": "cosine"})
+    fingerprint = docs_fingerprint()
+    col = client.get_or_create_collection(name, metadata={"hnsw:space": "cosine", "docs": fingerprint})
     if col.count() > 0:
-        print(f"Using cached index '{name}' ({col.count()} chunks)")
-        return col
+        if (col.metadata or {}).get("docs") == fingerprint:
+            print(f"Using cached index '{name}' ({col.count()} chunks)")
+            return col
+        print(f"Files in {config.DOCS_DIR}/ changed since index '{name}' was built -> rebuilding")
+        client.delete_collection(name)
+        col = client.create_collection(name, metadata={"hnsw:space": "cosine", "docs": fingerprint})
 
     records = []
     for pg in load_pages():  # same reader as ingest.py, so scanned PDFs / images are OCR'd too (cached)

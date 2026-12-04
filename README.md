@@ -26,7 +26,7 @@ Sơ đồ chi tiết và giải thích từng bước: [notes/so-do-luong-rag.md
 
 - [Ghi chú kiến thức: LLM cơ bản và Hiểu RAG](notes/kien-thuc-llm-rag.md): trả lời các câu hỏi kiến thức của Thứ 3 và Thứ 4
 - [Sơ đồ luồng RAG (Indexing & Querying)](notes/so-do-luong-rag.md)
-- Bảng kết quả 10 câu hỏi kèm phân tích nguyên nhân: [sheet "Kết quả thử nghiệm"](https://claude.ai/artifact/4YXLFM7cWAEEQSL7tTupuP)
+- Bảng kết quả 10 câu hỏi kèm phân tích nguyên nhân: xem mục [Kết quả](#kết-quả) bên dưới và các file `results_*.csv` trong repo
 
 ## Cấu trúc thư mục
 
@@ -39,6 +39,7 @@ Sơ đồ chi tiết và giải thích từng bước: [notes/so-do-luong-rag.md
 | `embed_store.py` | Tạo embedding cho từng chunk và lưu vào Chroma (`chroma_db/`) |
 | `query.py` | Hỏi đáp: tìm top-k → ghép prompt → gọi LLM → in câu trả lời và nguồn |
 | `evaluate.py` | Chạy 10 câu hỏi test, tự kiểm tra truy xuất và câu trả lời, xuất file CSV |
+| `run_experiments.py` | Chạy `evaluate.py` với cả 5 cấu hình và tự điền bảng kết quả trong README |
 | `questions.json` | 10 câu hỏi test kèm đáp án và nguồn mong đợi |
 | `docs/` | Thư mục chứa PDF và ảnh (chỉ đưa tài liệu công khai lên GitHub) |
 | `notes/` | Ghi chú kiến thức và sơ đồ luồng RAG |
@@ -77,6 +78,7 @@ python query.py             # chế độ hỏi liên tục
 python evaluate.py                              # cấu hình mặc định
 python evaluate.py --chunk-size 300 --overlap 30
 python evaluate.py --top-k 2
+python run_experiments.py                       # chạy cả 5 cấu hình và tự điền bảng kết quả bên dưới
 ```
 
 ### Đọc dữ liệu từ ảnh (OCR)
@@ -114,13 +116,23 @@ Cách phân loại lỗi:
 
 | chunk_size / overlap | top_k | Truy xuất đúng (/8) | Trả lời đúng (/10) | Ghi chú |
 |---|---|---|---|---|
-| 500 / 50 | 4 | | | Cấu hình mặc định |
-| 300 / 30 | 4 | | | |
-| 1000 / 100 | 4 | | | |
-| 500 / 50 | 2 | | | |
-| 500 / 50 | 8 | | | |
+| 500 / 50 | 4 | 8/8 | 9/10 | Cấu hình mặc định. Lỗi truy xuất: 0, lỗi sinh: 1 (câu sai: 6) |
+| 300 / 30 | 4 | 8/8 | 9/10 | Lỗi truy xuất: 0, lỗi sinh: 1 (câu sai: 6) |
+| 1000 / 100 | 4 | 8/8 | 10/10 | Lỗi truy xuất: 0, lỗi sinh: 0 |
+| 500 / 50 | 2 | 6/8 | 8/10 | Lỗi truy xuất: 2, lỗi sinh: 0 (câu sai: 6, 7) |
+| 500 / 50 | 8 | 8/8 | 10/10 | Lỗi truy xuất: 0, lỗi sinh: 0 |
 
-**Nhận xét:** *(điền sau khi chạy, ví dụ: chunk nhỏ làm câu hỏi multi thiếu ý; top-k = 2 bỏ sót đoạn thứ hai…)*
+**Nhận xét:**
+
+- **Chunk lớn hoặc top-k lớn cho kết quả tốt nhất (10/10).** Với 1000 / 100 hoặc top-k = 8, câu 6 (cần ghép thông tin ở trang 1 và trang 2) đều đúng, vì mỗi chunk chứa trọn một mục hoặc model được xem nhiều đoạn hơn. Đổi lại, prompt dài hơn, chạy chậm hơn và có thêm đoạn không liên quan: với top-k = 8, câu 2, 3, 5 kéo cả đoạn của tài liệu khác vào.
+- **top-k = 2 gây lỗi truy xuất ở cả hai câu multi của Northwind (câu 6, 7).** Hai đoạn lấy về chỉ thuộc một trong hai trang cần thiết, nên model trả lời "không biết". Đây là phản ứng đúng khi thiếu thông tin, nhưng vẫn mất điểm. Câu multi 8 vẫn đúng vì hai đoạn cần thiết đứng đầu danh sách.
+- **Câu 6 là câu khó nhất.** Ở 500 / 50 và 300 / 30, top-4 đã có cả trang 1 và trang 2 nhưng model vẫn trả lời "I don't know", nên bị tính là lỗi sinh. Có ba nguyên nhân có thể:
+  1. `evaluate.py` chấm truy xuất theo trang chứ không theo chunk. Lấy đúng trang chưa chắc đã lấy đúng chunk chứa đáp án, nên điểm truy xuất 8/8 có thể hơi lạc quan.
+  2. Với chunk 300, câu "2 times the normal rate on public | holidays" bị cắt đôi giữa hai chunk, làm model khó khớp với câu hỏi.
+  3. Model 7B cùng prompt chặt có xu hướng từ chối cả câu khi thiếu một ý, thay vì trả lời phần đã biết.
+- **Câu không có trong tài liệu (9, 10):** mọi cấu hình đều trả lời "không biết", nên prompt chống bịa hoạt động tốt.
+- **Câu tiếng Việt (3):** đúng ở mọi cấu hình, cho thấy bge-m3 xử lý tốt câu hỏi tiếng Việt trên tài liệu tiếng Anh.
+- **Lưu ý:** bộ test chỉ có 10 câu và 3 tài liệu ngắn, nên chênh lệch 1 câu chưa đủ để kết luận chắc chắn. Với bộ tài liệu này, 1000 / 100 + top-k 4 hoặc 500 / 50 + top-k 8 cho kết quả tốt nhất; với tài liệu dài hơn cần thử lại.
 
 ## Giới hạn
 

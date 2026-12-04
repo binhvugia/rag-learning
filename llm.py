@@ -21,8 +21,8 @@ def _post(path, payload):
         raise SystemExit(f"Ollama error {e.code}: {body}\n"
                          f"(Did you 'ollama pull' the model?)")
     except urllib.error.URLError as e:
-        raise SystemExit(f"Can't reach Ollama server at {config.OLLAMA_URL}."
-                         f"is it running? ({e.reason})")
+        raise SystemExit(f"Can't reach Ollama server at {config.OLLAMA_URL}. "
+                         f"Is it running? ({e.reason})")
 
 def embed(texts):
     data = _post ("/api/embed", {"model": config.EMBED_MODEL, "input": texts})

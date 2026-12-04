@@ -34,10 +34,10 @@
   {
     "id": 5,
     "type": "direct",
-    "question": "How many spaces should be used as the unit of indentation in Java code?",
-    "expected_answer": "Four spaces",
-    "expected_sources": [{"file": "Java Code Conventions.pdf", "page": null}],
-    "must_contain": [["4", "four"]]
+    "question": "How often should the RO membrane of the AquaPure X200 be replaced?",
+    "expected_answer": "Every 24 months",
+    "expected_sources": [{"file": "aquapure_x200_user_manual.pdf", "page": 2}],
+    "must_contain": [["24"]]
   },
   {
     "id": 6,
