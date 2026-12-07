@@ -4,21 +4,24 @@ Bạn đặt câu hỏi bằng tiếng Việt hoặc tiếng Anh về một bộ
 
 - Tự viết bằng Python, **không dùng LangChain hay LlamaIndex**, để thấy rõ từng bước của RAG (Retrieval-Augmented Generation).
 - Chạy hoàn toàn **trên máy cá nhân**: model chạy bằng [Ollama](https://ollama.com), vector lưu trong [Chroma](https://www.trychroma.com). Không gửi dữ liệu ra ngoài.
-- Đọc được cả PDF scan và ảnh chụp (OCR). Mặc định đang tắt vì bộ tài liệu hiện tại không có trang scan, bật lại trong `config.yaml`.
+- Chạy được bằng **Docker** với **giao diện web**: hỏi đáp, API JSON, thêm tài liệu mới, xem và so sánh cách cắt chunk, thống kê chunk đã được dùng.
+- Mọi tham số nằm trong `config.yaml`, mỗi lần chạy đều ghi log vào `runs/`, mỗi chunk có `chunk_id` cố định.
 - Có bộ câu hỏi test để đo độ chính xác khi thay đổi tham số.
+- Đọc được PDF scan và ảnh chụp (OCR), mặc định đang tắt vì bộ tài liệu hiện tại không có trang scan.
 
 Đây là project học tập. Mọi tài liệu dùng trong project đều là tài liệu công khai, không có dữ liệu khách hàng.
 
 ## Mục lục
 
 1. [Ví dụ](#ví-dụ)
-2. [Chạy thử nhanh](#chạy-thử-nhanh)
-3. [Cách hoạt động](#cách-hoạt-động)
-4. [Kết quả đánh giá](#kết-quả-đánh-giá)
-5. [Cấu trúc thư mục](#cấu-trúc-thư-mục)
-6. [Hướng dẫn chi tiết](#hướng-dẫn-chi-tiết): cấu hình, log, chunk_id, Docker, OCR
-7. [Bộ tài liệu](#bộ-tài-liệu)
-8. [Giới hạn và hướng phát triển](#giới-hạn-và-hướng-phát-triển)
+2. [Chạy thử nhanh](#chạy-thử-nhanh): bằng Docker (khuyên dùng) hoặc bằng Python
+3. [Giao diện web](#giao-diện-web)
+4. [Cách hoạt động](#cách-hoạt-động)
+5. [Kết quả đánh giá](#kết-quả-đánh-giá)
+6. [Cấu trúc thư mục](#cấu-trúc-thư-mục)
+7. [Hướng dẫn chi tiết](#hướng-dẫn-chi-tiết): cấu hình, log, chunk_id, Docker, OCR
+8. [Bộ tài liệu](#bộ-tài-liệu)
+9. [Giới hạn và hướng phát triển](#giới-hạn-và-hướng-phát-triển)
 
 ## Ví dụ
 
@@ -47,67 +50,116 @@ I don't know based on the provided documents.
 
 ## Chạy thử nhanh
 
-**Cần có:** Python 3.10 trở lên, [Ollama](https://ollama.com), RAM tối thiểu 8 GB (nên có 16 GB) và khoảng 6 GB ổ cứng cho model.
+**Cần có:** [Ollama](https://ollama.com), RAM tối thiểu 8 GB (nên có 16 GB), khoảng 6 GB ổ cứng cho model, và [Docker Desktop](https://www.docker.com/products/docker-desktop/) (cách 1) hoặc Python 3.10 trở lên (cách 2).
+
+Tải model (làm một lần, Ollama phải đang chạy):
 
 ```bash
-# 1. Tải code
-git clone https://github.com/binhvugia/rag-learning.git
-cd rag-learning
-
-# 2. Tải model (Ollama phải đang chạy)
 ollama pull bge-m3          # model embedding: biến chữ thành vector, hỗ trợ tiếng Việt
 ollama pull qwen2.5:7b      # model trả lời. Máy yếu: dùng qwen2.5:3b và sửa llm_model trong config.yaml
+```
 
-# 3. Cài thư viện Python
+Repo đã có sẵn 14 PDF trong `docs/` và index Chroma trong `chroma_db/` (974 chunk), nên **không cần embed lại**.
+
+### Cách 1: Docker và giao diện web (khuyên dùng)
+
+```bash
+git clone https://github.com/binhvugia/rag-learning.git
+cd rag-learning
+docker compose build              # lần đầu mất vài phút
+docker compose run --rm seed      # chép index chroma_db/ trong repo vào Docker volume, làm một lần
+docker compose up -d              # bật Chroma server và trang web
+```
+
+Mở **http://localhost:8501/ask** để hỏi. Các trang khác xem ở [Giao diện web](#giao-diện-web).
+
+Hỏi bằng dòng lệnh trong Docker:
+
+```bash
+docker compose run app python query.py "How many weeks of FMLA leave can an employee take?"
+```
+
+Tắt: `docker compose down`. Những lần sau chỉ cần `docker compose up -d`.
+
+### Cách 2: Python trên máy (không dùng Docker)
+
+```bash
+git clone https://github.com/binhvugia/rag-learning.git
+cd rag-learning
 python -m venv venv
 venv\Scripts\activate       # Mac/Linux: source venv/bin/activate
 pip install -r requirements.txt
-
-# 4. Hỏi luôn: repo đã có sẵn 14 PDF và index Chroma (chroma_db/), không cần embed
 python query.py "How many days of annual leave does a full-time employee get from the third year?"
 ```
 
 Trên Windows PowerShell, nếu lệnh `activate` báo lỗi "running scripts is disabled", chạy lệnh này trước:
 `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`
 
-Index trong `chroma_db/` được tạo từ 14 PDF trong `docs/` với cấu hình hiện tại của `config.yaml` (chunk 500 / overlap 50, model `bge-m3`). `requirements.txt` cố định `chromadb==1.5.9` để index mở được trên máy khác. Chỉ cần tạo lại index khi đổi tài liệu, `chunk_size` / `overlap` hoặc model embedding:
+Cách 2 dùng thư mục `chroma_db/` trên máy, độc lập với index trong Docker volume của cách 1. Tài liệu thêm qua trang web (cách 1) chỉ có trong Docker, cho tới khi chạy `docker compose run --rm export` để chép ra `chroma_db/`.
 
-```bash
-python ingest.py            # đọc PDF, cắt thành các đoạn nhỏ (chunk)
-python embed_store.py       # tạo vector cho từng đoạn và lưu vào Chroma (khoảng 10 phút trên CPU)
-```
+### Các lệnh khác
 
-Các lệnh khác:
+Thêm `docker compose run app` phía trước nếu chạy bằng Docker.
 
 ```bash
 python query.py                       # hỏi liên tục, Enter dòng trống để thoát
 python query.py -v "..."              # in thêm các đoạn tài liệu tìm được và điểm của chúng
+python chunk_viewer.py                # giao diện web khi chạy không Docker (http://localhost:8501)
+python download_docs.py               # tải lại các PDF trong docs_sources.yaml
+python ingest.py                      # đọc PDF, cắt thành chunk (chạy lại khi đổi tài liệu hoặc chunk_size/overlap)
+python embed_store.py                 # tạo vector và lưu vào Chroma, khoảng 8 phút trên CPU
 python evaluate.py                    # chạy bộ câu hỏi test và chấm điểm
-python run_experiments.py             # chạy test với 5 bộ tham số khác nhau, tự điền bảng kết quả bên dưới
+python run_experiments.py             # chạy test với 5 bộ tham số, tự điền bảng kết quả bên dưới (khoảng 1 giờ)
+python check_progress.py              # xem tiến độ của evaluate.py / run_experiments.py đang chạy
 python inspect_chunk.py northwind_employee_handbook_p1_c0   # xem một bản ghi được lưu trong Chroma
 ```
+
+## Giao diện web
+
+Chạy bằng `docker compose up -d` (hoặc `python chunk_viewer.py`), mở http://localhost:8501. Thanh menu có 5 mục, mục đang mở được in đậm:
+
+| Trang | Địa chỉ | Dùng để |
+|---|---|---|
+| **Hỏi đáp** | `/ask` | Gõ câu hỏi, nhận câu trả lời. Bên dưới là bảng nguồn: file, trang, số thứ tự chunk, score, bấm "Xem nội dung" để mở đoạn văn. Mỗi câu hỏi được ghi log vào `runs/`. Trang hiển thị thời gian trả lời ước chừng, tính từ các câu đã hỏi |
+| **Tài liệu** | `/docs` | Danh sách file trong `docs/` (số trang, dung lượng, số chunk trong index). Ô **thêm PDF mới**: file được lưu vào `docs/` và thêm thẳng vào index Mặc định, không phải build lại toàn bộ |
+| **So sánh cách cắt giữa các index** | `/compare` | Chọn file và trang, chọn cách chia chunk (Mặc định, 300/30, 500/50, 1000/100 hoặc tất cả), xem trang đó bị cắt thành bao nhiêu chunk, cắt ở đâu, overlap nằm đâu |
+| **Tìm chunk** | `/` | Chọn index, lọc theo file và trang, tìm theo từ khoá hoặc theo nghĩa. Bấm một chunk để xem metadata, vector, chunk liền trước và liền sau, và những câu hỏi đã lấy chunk đó |
+| **Chunk đã được dùng (log)** | `/usage` | Đọc log trong `runs/`: các lần chạy (thời gian dạng `14:31:26 07/12/2026`), mỗi tài liệu và mỗi chunk được lấy ra bao nhiêu lần. Bấm một lần chạy để xem từng câu hỏi, các chunk được lấy và câu trả lời |
+
+Tên index trên web: **Mặc định** là index chính `pdf_chunks` (chunk 500 / overlap 50) dùng để hỏi đáp. **300/30**, **500/50**, **1000/100** (chunk/overlap) là 3 index thử nghiệm do `evaluate.py` tạo trong `eval_db/` để so sánh cách cắt chunk.
+
+**API JSON** cho chương trình khác: `GET /api/ask?q=câu hỏi` hoặc `POST /api/ask` với body `{"question": "..."}`. Trả về câu trả lời, các nguồn (chunk_id, file, trang, số thứ tự chunk, score, nội dung), thời gian và thư mục log. Ví dụ trong PowerShell:
+
+```powershell
+Invoke-RestMethod -Uri http://localhost:8501/api/ask -Method Post -ContentType "application/json; charset=utf-8" -Body '{"question": "How many weeks of FMLA leave can an employee take?"}'
+```
+
+Sau khi chạy `embed_store.py` hoặc `evaluate.py`, mở `/reload` để trang đọc lại index. Trang web chỉ mở cho chính máy đang chạy (`127.0.0.1`).
 
 ## Cách hoạt động
 
 RAG có hai giai đoạn:
 
-- **Indexing** (chuẩn bị, chạy một lần): đọc PDF → cắt thành các đoạn khoảng 500 ký tự → biến mỗi đoạn thành một vector (dãy 1024 số thể hiện nghĩa của đoạn) → lưu vào Chroma.
-- **Querying** (mỗi lần hỏi): biến câu hỏi thành vector → tìm 4 đoạn có vector gần nhất → đưa 4 đoạn đó cùng câu hỏi cho LLM → LLM trả lời và ghi nguồn.
+- **Indexing** (chuẩn bị, chạy một lần): đọc PDF → cắt thành các đoạn khoảng 500 ký tự, mỗi đoạn có `chunk_id` → biến mỗi đoạn thành một vector (dãy 1024 số thể hiện nghĩa của đoạn) → lưu vào Chroma.
+- **Querying** (mỗi lần hỏi): biến câu hỏi thành vector bằng **cùng model** → tìm 4 đoạn có vector gần nhất → đưa 4 đoạn đó cùng prompt và câu hỏi cho LLM → LLM trả lời và ghi nguồn → ghi log vào `runs/`.
 
 ```mermaid
 flowchart LR
     subgraph IDX["Indexing: ingest.py + embed_store.py"]
-        A["PDF"] -->|"pypdf"| B["Text + tên file, trang"]
-        S["PDF scan / ảnh"] -->|"OCR"| B
-        B -->|"chunk 500 / overlap 50"| C["Chunks"] -->|"bge-m3"| D[("Chroma")]
+        A["14 PDF trong docs/"] -->|"pypdf, chunk 500/50"| C["974 chunk + chunk_id"]
+        C -->|"bge-m3"| D[("Chroma server<br/>volume rag-chroma-data")]
     end
-    subgraph QRY["Querying: query.py"]
-        Q["Câu hỏi"] -->|"bge-m3"| R["Top-4 chunk"] -->|"prompt"| L["qwen2.5:7b"] --> ANS["Trả lời + nguồn"]
+    subgraph QRY["Querying: /ask, /api/ask, query.py"]
+        Q["Câu hỏi"] -->|"bge-m3"| R["Top-4 chunk"]
+        R -->|"prompt v2"| L["qwen2.5:7b"] --> ANS["Trả lời + nguồn"]
+        ANS --> LOG["Log runs/ và trang /usage"]
     end
     D -.-> R
 ```
 
-Sơ đồ chi tiết và giải thích từng bước: [notes/so-do-luong-rag.md](notes/so-do-luong-rag.md)
+Ollama (chạy `bge-m3` và `qwen2.5:7b`) chạy trên máy. Trong Docker có Chroma server (cổng 8000, chỉ service này mở index) và trang web (cổng 8501); các script trong Docker đọc và ghi index qua Chroma server.
+
+Giải thích từng bước của luồng RAG: [notes/so-do-luong-rag.md](notes/so-do-luong-rag.md). Mỗi chunk trong Chroma lưu những gì: [notes/ban-ghi-chroma.md](notes/ban-ghi-chroma.md).
 
 ## Kết quả đánh giá
 
@@ -165,29 +217,31 @@ Nguyên nhân: model `qwen2.5:7b` phải xử lý 3 ngôn ngữ cùng lúc (prom
 
 | File | Vai trò |
 |---|---|
-| `config.yaml` | **Mọi tham số**: chunk_size, overlap, top_k, model embedding, model LLM, temperature, phiên bản prompt, đường dẫn, OCR |
-| `config.py` | Đọc và kiểm tra `config.yaml` |
+| `config.yaml` | **Mọi tham số**: chunk_size, overlap, top_k, model embedding, model LLM, temperature, phiên bản prompt, đường dẫn, Chroma server, OCR |
+| `config.py` | Đọc và kiểm tra `config.yaml`, mở kết nối tới Chroma (`chroma_client()`) |
 | `prompts/` | System prompt (chỉ dẫn gửi cho LLM) theo phiên bản: `prompt_v1.txt`, `prompt_v2.txt` (đang dùng) |
 | `llm.py` | Gọi Ollama API (embedding và chat), chỉ dùng thư viện chuẩn của Python |
 | `ingest.py` | Đọc PDF và ảnh trong `docs/`, cắt chunk theo từng trang, gán `chunk_id` → `chunks.jsonl` |
 | `ocr.py` | Đọc chữ từ ảnh và trang PDF scan bằng vision model (Ollama) hoặc Tesseract, có cache |
-| `embed_store.py` | Tạo embedding cho từng chunk và lưu vào Chroma (`chroma_db/`) |
+| `embed_store.py` | Tạo embedding cho từng chunk và lưu vào Chroma |
 | `query.py` | Hỏi đáp: tìm top-k → ghép prompt → gọi LLM → in câu trả lời và nguồn |
 | `run_log.py` | Ghi log mỗi lần chạy ra `runs/<thời gian>/` |
+| `chunk_viewer.py` | Giao diện web: hỏi đáp, API, tài liệu, so sánh index, tìm chunk, chunk đã được dùng |
 | `evaluate.py` | Chạy bộ câu hỏi test, tự chấm truy xuất và câu trả lời, xuất file CSV |
 | `run_experiments.py` | Chạy `evaluate.py` với 5 bộ tham số và tự điền bảng kết quả trong README |
-| `inspect_chunk.py` | Mở một bản ghi trong Chroma và in mọi trường |
-| `chunk_viewer.py` | Trang web xem và review các chunk (lọc, tìm kiếm, xem overlap) |
-| `Dockerfile`, `docker-compose.yml` | Chạy toàn bộ project bằng Docker: Chroma server (cổng 8000), trang xem chunk (cổng 8501) và mọi script |
+| `check_progress.py` | Xem tiến độ của `evaluate.py` / `run_experiments.py` đang chạy |
+| `inspect_chunk.py` | Mở một bản ghi trong Chroma (`collection.get`) và in mọi trường |
 | `download_docs.py` | Tải các PDF công khai trong `docs_sources.yaml` về `docs/` |
-| `docs_sources.yaml` | Danh sách tài liệu: link, ngôn ngữ, giấy phép |
+| `docs_sources.yaml` | Danh sách tài liệu: link, ngôn ngữ, chủ đề, giấy phép |
 | `questions.json` | 10 câu hỏi test kèm đáp án và nguồn mong đợi |
-| `docs/` | PDF và ảnh dùng làm dữ liệu |
-| `notes/` | Sơ đồ luồng RAG và ghi chú kỹ thuật |
+| `Dockerfile`, `docker-compose.yml`, `.dockerignore` | Chạy project bằng Docker: Chroma server, trang web, mọi script |
+| `docs/` | 14 PDF dùng làm dữ liệu |
+| `chroma_db/` | Index chính (974 chunk), để chạy ngay không cần embed và để `seed` vào Docker |
+| `notes/` | Sơ đồ luồng RAG và ghi chú về bản ghi Chroma |
 | `results_*.csv` | Kết quả `evaluate.py` với từng bộ tham số |
-| `runs/` | Log mỗi lần chạy (tự tạo khi chạy) |
+| `runs/` | Log mỗi lần chạy `query.py`, `evaluate.py` và mỗi câu hỏi trên web |
 
-`chroma_db/` (index chính) có sẵn trên GitHub. Các thư mục `eval_db/`, `ocr_cache/` và file `chunks.jsonl` được tạo ra khi chạy, không có trên GitHub.
+Các thư mục `eval_db/` (index thử nghiệm), `ocr_cache/` và file `chunks.jsonl` được tạo ra khi chạy, không có trên GitHub.
 
 ## Hướng dẫn chi tiết
 
@@ -210,7 +264,7 @@ Hiện có 2 phiên bản prompt. `prompt_v1.txt` là bản đầu tiên. `promp
 
 ### Log mỗi lần chạy: `runs/<thời gian>/`
 
-Mỗi lần chạy `query.py` (cả phiên hỏi liên tục) hoặc `evaluate.py` tạo một thư mục, ví dụ `runs/2026-12-07_10-15-30/`, để sau này biết kết quả nào được tạo bằng tham số nào:
+Mỗi lần chạy `query.py` (cả phiên hỏi liên tục), mỗi lần chạy `evaluate.py` và **mỗi câu hỏi trên trang web** tạo một thư mục, ví dụ `runs/2026-12-07_14-31-26/` (năm-tháng-ngày_giờ-phút-giây, giờ Việt Nam, để thư mục tự xếp theo thời gian). Trường `kind` trong `config.yaml` của log cho biết nguồn: `query`, `evaluate` hoặc `web`. Trang `/usage` hiển thị thời gian dạng `14:31:26 07/12/2026`.
 
 | File | Nội dung |
 |---|---|
@@ -239,16 +293,7 @@ docker compose up -d
 
 **Những lần sau:** `docker compose up -d`
 
-| Địa chỉ | Là gì |
-|---|---|
-| http://localhost:8501/docs | **Tài liệu**: danh sách file trong `docs/` (số trang, dung lượng, số chunk trong index), và ô **thêm PDF mới**: file được lưu vào `docs/` và thêm thẳng vào index Mặc định, không phải build lại toàn bộ |
-| http://localhost:8501/ask | **Hỏi đáp trên web**: gõ câu hỏi, nhận câu trả lời kèm các đoạn nguồn (giống `query.py`, có ghi log vào `runs/`) |
-| http://localhost:8501/api/ask?q=... | **API JSON** cho chương trình khác gọi tới: `GET /api/ask?q=câu hỏi` hoặc `POST /api/ask` với body `{"question": "..."}`. Trả về câu trả lời, các nguồn (chunk_id, file, trang, score, nội dung), thời gian và thư mục log |
-| http://localhost:8501 | Trang **Tìm chunk**: chọn index (index chính hoặc 3 index thử nghiệm chunk 300/500/1000 của `evaluate.py`), lọc theo file và trang, tìm theo từ khoá, tìm theo nghĩa (giống `query.py`), bấm vào một chunk để xem metadata, vector, chunk liền trước/sau và phần overlap |
-| http://localhost:8501/compare | So sánh cách các index cắt **cùng một trang** tài liệu: mỗi index ra bao nhiêu chunk, dài bao nhiêu, cắt ở đâu, overlap nằm đâu |
-| http://localhost:8501/usage | **Chunk đã được dùng**, đọc từ log trong `runs/`: danh sách các lần chạy, mỗi tài liệu và mỗi chunk được lấy ra bao nhiêu lần, cho câu hỏi nào. Bấm vào một lần chạy để xem từng câu hỏi, các chunk được lấy kèm score, và câu trả lời |
-| http://localhost:8501/reload | Đọc lại các index sau khi chạy `embed_store.py` hoặc `evaluate.py` |
-| http://localhost:8000/api/v2/heartbeat | Chroma server, chỉ service này mở index |
+Các trang web: xem [Giao diện web](#giao-diện-web).
 
 **Chạy script:** `docker compose run app python <file>.py ...`
 
@@ -334,6 +379,9 @@ Ba tài liệu "tự tạo" (Northwind, AquaPure, Networking Basics) là tài li
 - **Chỉ tìm theo nghĩa (vector):** tìm từ khóa chính xác (mã sản phẩm, số hiệu) có thể kém. Hybrid search (BM25 + vector) sẽ tốt hơn.
 - **Không có re-ranking và không nhớ hội thoại:** mỗi câu hỏi được xử lý độc lập.
 - **LLM vẫn có thể bịa:** prompt giảm nguy cơ này nhưng không loại bỏ hoàn toàn. Cần kiểm tra trích dẫn.
-- **Tạo lại toàn bộ index** mỗi lần chạy `embed_store.py`, không cập nhật từng phần.
+- **Tạo lại toàn bộ index** mỗi lần chạy `embed_store.py`. Riêng thêm PDF qua trang Tài liệu thì chỉ embed file mới, nhưng chưa có xoá hay sửa một file đã có trong index.
+- **Lỗi ngôn ngữ của prompt v2:** câu hỏi tiếng Anh đôi khi được trả lời bằng tiếng Việt (xem phần Kết quả).
+- **Bộ test chỉ hỏi về 3 tài liệu mẫu**, chưa đo 11 tài liệu công khai mới.
+- **Giao diện web không có đăng nhập**, chỉ dùng trên máy cá nhân.
 
-**Hướng phát triển:** chia chunk theo câu hoặc đoạn văn, thêm ngưỡng distance, hybrid search, re-ranking, tăng chất lượng OCR (PaddleOCR, VietOCR, nhận dạng bảng), giao diện web (Streamlit), và so sánh với bản dùng LlamaIndex hoặc LangChain.
+**Hướng phát triển:** thêm câu hỏi test cho 11 tài liệu mới, chấm truy xuất theo `chunk_id` thay vì theo trang, prompt v3 sửa lỗi ngôn ngữ, chia chunk theo câu hoặc đoạn văn (chunk 1000/100 đang cho kết quả tốt nhất), thêm ngưỡng distance, hybrid search, re-ranking, xoá/cập nhật tài liệu trên giao diện web, triển khai lên server có đăng nhập, và so sánh với bản dùng LlamaIndex hoặc LangChain.
