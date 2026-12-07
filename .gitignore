@@ -4,13 +4,12 @@ __pycache__/
 *.pyc
 
 # Dữ liệu sinh ra khi chạy (tạo lại được bằng ingest.py / embed_store.py / evaluate.py)
-chroma_db/
+# chroma_db/ ĐƯỢC đưa lên GitHub để người khác hỏi ngay, không phải embed lại
 eval_db/
 chunks.jsonl
 ocr_cache/
 
-# PDF: chỉ đưa lên tài liệu mẫu tự tạo và tài liệu public domain (xem docs_sources.yaml, commit: true).
-# Mọi PDF khác (có bản quyền, hoặc dữ liệu riêng) chỉ nằm trên máy. Tải lại bằng: python download_docs.py
+# PDF: chỉ đưa lên các tài liệu trong docs_sources.yaml (commit: true). Mọi PDF khác (dữ liệu riêng) chỉ nằm trên máy.
 docs/*.pdf
 docs/*.part
 !docs/northwind_employee_handbook.pdf
@@ -24,6 +23,9 @@ docs/*.part
 !docs/ftc_data_breach_response.pdf
 !docs/nist_csf_2_0.pdf
 !docs/nist_sp1299_csf_overview.pdf
+!docs/raspberry_pi_5_product_brief.pdf
+!docs/lewis2020_rag.pdf
+!docs/vaswani2017_attention.pdf
 
 # Ảnh trong docs/ (ảnh chụp ghi chép cá nhân): không đưa lên GitHub
 docs/*.png

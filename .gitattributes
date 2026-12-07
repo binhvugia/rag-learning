@@ -3,3 +3,6 @@
 *.png binary
 *.jpg binary
 *.jpeg binary
+chroma_db/** binary
+*.sqlite3 binary
+*.bin binary

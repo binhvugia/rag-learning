@@ -1,9 +1,8 @@
 # Bộ tài liệu cho RAG: chỉ dùng tài liệu CÔNG KHAI, không dùng dữ liệu khách hàng.
 # download_docs.py đọc file này và tải PDF về docs/.
 #
-# commit: true  -> được đưa lên GitHub (tài liệu mẫu tự tạo, hoặc tài liệu của chính phủ Mỹ thuộc public domain)
-# commit: false -> chỉ tải về máy để học, không đưa lên GitHub (có bản quyền của tác giả / công ty)
-#                  .gitignore đã bỏ qua các file này.
+# commit: true -> file được đưa lên GitHub (tất cả 14 file).
+# Lưu ý: Raspberry Pi và 2 bài báo arXiv có bản quyền của tác giả / công ty, chỉ dùng cho mục đích học tập.
 
 documents:
   # --- 3 tài liệu mẫu tự tạo (đã có sẵn trong repo, không cần tải) ---
@@ -94,18 +93,18 @@ documents:
     topic: hướng dẫn sản phẩm
     lang: en
     license: © Raspberry Pi Ltd, tải công khai
-    commit: false
+    commit: true
   - file: lewis2020_rag.pdf
     url: https://arxiv.org/pdf/2005.11401
     title: "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks (Lewis et al., 2020)"
     topic: AI / RAG
     lang: en
     license: arXiv (bản quyền của tác giả)
-    commit: false
+    commit: true
   - file: vaswani2017_attention.pdf
     url: https://arxiv.org/pdf/1706.03762
     title: "Attention Is All You Need (Vaswani et al., 2017)"
     topic: AI / Transformer
     lang: en
     license: arXiv (bản quyền của tác giả)
-    commit: false
+    commit: true

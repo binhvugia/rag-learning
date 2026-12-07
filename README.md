@@ -63,17 +63,19 @@ python -m venv venv
 venv\Scripts\activate       # Mac/Linux: source venv/bin/activate
 pip install -r requirements.txt
 
-# 4. Tải tài liệu và tạo index
-python download_docs.py     # tải các PDF công khai về docs/
-python ingest.py            # đọc PDF, cắt thành các đoạn nhỏ (chunk)
-python embed_store.py       # tạo vector cho từng đoạn và lưu vào Chroma
-
-# 5. Hỏi
+# 4. Hỏi luôn: repo đã có sẵn 14 PDF và index Chroma (chroma_db/), không cần embed
 python query.py "How many days of annual leave does a full-time employee get from the third year?"
 ```
 
 Trên Windows PowerShell, nếu lệnh `activate` báo lỗi "running scripts is disabled", chạy lệnh này trước:
 `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`
+
+Index trong `chroma_db/` được tạo từ 14 PDF trong `docs/` với cấu hình hiện tại của `config.yaml` (chunk 500 / overlap 50, model `bge-m3`). `requirements.txt` cố định `chromadb==1.5.9` để index mở được trên máy khác. Chỉ cần tạo lại index khi đổi tài liệu, `chunk_size` / `overlap` hoặc model embedding:
+
+```bash
+python ingest.py            # đọc PDF, cắt thành các đoạn nhỏ (chunk)
+python embed_store.py       # tạo vector cho từng đoạn và lưu vào Chroma (khoảng 10 phút trên CPU)
+```
 
 Các lệnh khác:
 
@@ -175,7 +177,7 @@ Chi tiết từng câu (câu trả lời, đoạn tìm được, điểm) nằm 
 | `results_*.csv` | Kết quả `evaluate.py` với từng bộ tham số |
 | `runs/` | Log mỗi lần chạy (tự tạo khi chạy) |
 
-Các thư mục `chroma_db/`, `eval_db/`, `ocr_cache/` và file `chunks.jsonl` được tạo ra khi chạy, không có trên GitHub.
+`chroma_db/` (index chính) có sẵn trên GitHub. Các thư mục `eval_db/`, `ocr_cache/` và file `chunks.jsonl` được tạo ra khi chạy, không có trên GitHub.
 
 ## Hướng dẫn chi tiết
 
@@ -247,7 +249,7 @@ Với Tesseract, `ocr.py` làm đủ các bước tiền xử lý OCR cổ đi�
 | Hướng dẫn sản phẩm | AquaPure X200 User Manual (tự tạo), Raspberry Pi 5 Product Brief | en |
 | AI | Lewis et al. 2020 (bài báo RAG), Vaswani et al. 2017 (Transformer) | en |
 
-Ba tài liệu "tự tạo" (Northwind, AquaPure, Networking Basics) là tài liệu mẫu về một công ty và sản phẩm giả lập, viết riêng cho project để kiểm tra RAG. Chỉ tài liệu tự tạo và tài liệu của chính phủ Mỹ (public domain) được đưa lên GitHub. Raspberry Pi và hai bài báo arXiv có bản quyền nên không có trong repo: chạy `python download_docs.py` để tải về.
+Ba tài liệu "tự tạo" (Northwind, AquaPure, Networking Basics) là tài liệu mẫu về một công ty và sản phẩm giả lập, viết riêng cho project để kiểm tra RAG. Cả 14 file đều có trong repo. Tài liệu tự tạo và tài liệu của chính phủ Mỹ là public domain. Raspberry Pi Product Brief (© Raspberry Pi Ltd) và hai bài báo arXiv thuộc bản quyền của tác giả / công ty, được đưa vào chỉ cho mục đích học tập; link gốc nằm trong `docs_sources.yaml`.
 
 ## Giới hạn và hướng phát triển
 
