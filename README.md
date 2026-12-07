@@ -4,7 +4,7 @@ Bạn đặt câu hỏi bằng tiếng Việt hoặc tiếng Anh về một bộ
 
 - Tự viết bằng Python, **không dùng LangChain hay LlamaIndex**, để thấy rõ từng bước của RAG (Retrieval-Augmented Generation).
 - Chạy hoàn toàn **trên máy cá nhân**: model chạy bằng [Ollama](https://ollama.com), vector lưu trong [Chroma](https://www.trychroma.com). Không gửi dữ liệu ra ngoài.
-- Đọc được cả PDF scan và ảnh chụp (OCR).
+- Đọc được cả PDF scan và ảnh chụp (OCR). Mặc định đang tắt vì bộ tài liệu hiện tại không có trang scan, bật lại trong `config.yaml`.
 - Có bộ câu hỏi test để đo độ chính xác khi thay đổi tham số.
 
 Đây là project học tập. Mọi tài liệu dùng trong project đều là tài liệu công khai, không có dữ liệu khách hàng.
@@ -153,13 +153,24 @@ Câu sai được xếp vào một trong hai loại lỗi:
 
 Chi tiết từng câu (câu trả lời, đoạn tìm được, điểm) nằm trong các file `results_*.csv`.
 
+### Phân tích lỗi từ log: prompt v1 và v2
+
+Log trong `runs/` giúp phát hiện một lỗi sinh mà bộ test chưa có câu nào bắt được. Cùng câu hỏi tiếng Việt *"Người lao động có quyền gì khi OSHA kiểm tra nơi làm việc?"*:
+
+| Lần chạy | Prompt | Truy xuất | Câu trả lời |
+|---|---|---|---|
+| `runs/2026-12-07_10-39-36` | v1 | Đúng: đoạn [1] là mục "Rights of Workers during an Inspection" (score 0.75) | Trả lời đúng 3 ý, sau đó tự thêm *"I don't know based on the provided documents."* và một câu bằng **tiếng Trung** |
+| `runs/2026-12-07_10-43-35` | v2 | Giống lần trên | Trả lời đúng 3 ý, hoàn toàn bằng tiếng Việt, không có câu thừa |
+
+Nguyên nhân: model `qwen2.5:7b` phải xử lý 3 ngôn ngữ cùng lúc (prompt tiếng Anh, câu hỏi tiếng Việt, đoạn tài liệu tiếng Anh và tiếng Việt). Nó coi việc dịch là "ngoài tài liệu" và áp dụng máy móc luật "nói không biết" của prompt v1. Prompt v2 nói rõ dịch là được phép, chỉ trả lời bằng ngôn ngữ của câu hỏi, và chỉ nói "không biết" khi không đoạn nào liên quan. Đây mới là kết quả trên một câu hỏi; cần chạy `python evaluate.py --prompt-version v1` và `--prompt-version v2` trên cả bộ test để so sánh đầy đủ.
+
 ## Cấu trúc thư mục
 
 | File | Vai trò |
 |---|---|
 | `config.yaml` | **Mọi tham số**: chunk_size, overlap, top_k, model embedding, model LLM, temperature, phiên bản prompt, đường dẫn, OCR |
 | `config.py` | Đọc và kiểm tra `config.yaml` |
-| `prompts/` | System prompt (chỉ dẫn gửi cho LLM) theo phiên bản: `prompt_v1.txt`, ... |
+| `prompts/` | System prompt (chỉ dẫn gửi cho LLM) theo phiên bản: `prompt_v1.txt`, `prompt_v2.txt` (đang dùng) |
 | `llm.py` | Gọi Ollama API (embedding và chat), chỉ dùng thư viện chuẩn của Python |
 | `ingest.py` | Đọc PDF và ảnh trong `docs/`, cắt chunk theo từng trang, gán `chunk_id` → `chunks.jsonl` |
 | `ocr.py` | Đọc chữ từ ảnh và trang PDF scan bằng vision model (Ollama) hoặc Tesseract, có cache |
@@ -192,9 +203,9 @@ Mọi tham số ảnh hưởng tới kết quả nằm trong `config.yaml`, khô
 | `embedding_model` | `bge-m3` | Model biến chữ thành vector | `embed_store.py` (`query.py` dừng lại nếu index dùng model khác) |
 | `llm_model` | `qwen2.5:7b` | Model viết câu trả lời | không cần |
 | `temperature` | 0 | Độ ngẫu nhiên khi sinh chữ. 0 = chạy lại cho cùng kết quả | không cần |
-| `prompt_version` | `v1` | Dùng file `prompts/prompt_v1.txt` | không cần |
+| `prompt_version` | `v2` | Dùng file `prompts/prompt_v2.txt` | không cần |
 
-Muốn thử prompt mới thì tạo file `prompts/prompt_v2.txt`, giữ nguyên `prompt_v1.txt` để so sánh, rồi chạy `python evaluate.py --prompt-version v2`.
+Hiện có 2 phiên bản prompt. `prompt_v1.txt` là bản đầu tiên. `prompt_v2.txt` là bản đang dùng, sửa lỗi model chèn tiếng Trung và thêm câu "không biết" thừa (xem [Phân tích lỗi từ log](#phân-tích-lỗi-từ-log-prompt-v1-và-v2)). Muốn thử prompt mới thì tạo file `prompts/prompt_v3.txt`, giữ nguyên các bản cũ để so sánh, rồi chạy `python evaluate.py --prompt-version v3`.
 
 `evaluate.py` nhận `--chunk-size`, `--overlap`, `--top-k`, `--prompt-version` để ghi đè tạm thời. Muốn dùng hẳn một file cấu hình khác: `RAG_CONFIG=exp.yaml python evaluate.py` (PowerShell: `$env:RAG_CONFIG="exp.yaml"`).
 
@@ -217,7 +228,7 @@ Mỗi bản ghi trong Chroma lưu những gì và từng trường dùng để l
 
 ### Đọc dữ liệu từ ảnh (OCR)
 
-Bỏ ảnh (`.jpg`, `.png`, ...) hoặc PDF scan vào `docs/` rồi chạy lại `ingest.py` và `embed_store.py`. Trang PDF có ít hơn 20 ký tự text được coi là trang scan và tự động chạy OCR. Đoạn đọc bằng OCR được đánh dấu `[OCR]` trong phần nguồn.
+OCR đang **tắt** (`ocr: enabled: false` trong `config.yaml`), vì 14 tài liệu hiện tại đều là PDF có chữ, chỉ có 2 trang toàn ảnh trang trí. Muốn dùng OCR: đổi thành `enabled: true`, tải model OCR, bỏ ảnh (`.jpg`, `.png`, ...) hoặc PDF scan vào `docs/` rồi chạy lại `ingest.py` và `embed_store.py`. Trang PDF có ít hơn 20 ký tự text được coi là trang scan và tự động chạy OCR. Đoạn đọc bằng OCR được đánh dấu `[OCR]` trong phần nguồn.
 
 ```bash
 ollama pull qwen2.5vl:7b                            # model OCR, chỉ cần khi có PDF scan hoặc ảnh
