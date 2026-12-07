@@ -4,56 +4,100 @@ Usage:
   python query.py "What is the refund policy?"     # one question
   python query.py                                  # interactive mode
   python query.py -v "..."                         # also print the retrieved chunks
+
+Every session is logged to runs/<time>/ (config, prompt, question, retrieved chunks, answer).
 """
 import sys
+import time
+from pathlib import Path
 
 import chromadb
 
 import config
 from llm import chat, embed
-
-SYSTEM_PROMPT = """You are a question-answering assistant. Answer using ONLY the numbered context passages you are given.
-
-Rules:
-1. Use only facts stated in the context. Do not use outside knowledge and do not guess.
-2. If the context does not contain the answer, say you don't know based on the provided documents. Write it in the same language as the question, e.g. "I don't know based on the provided documents." / "Tôi không biết, tài liệu không đề cập."
-3. Cite the passage numbers you used after each statement, like [1] or [2][3].
-4. Answer in the same language as the question, and keep it concise."""
+from run_log import RunLog
 
 
-def build_context(docs, metas):
+def load_prompt(version=None):
+    """System prompt for a version, read from prompts/prompt_<version>.txt (prompt_version in config.yaml)."""
+    version = version or config.PROMPT_VERSION
+    path = Path(config.PROMPTS_DIR) / f"prompt_{version}.txt"
+    if not path.exists():
+        sys.exit(f"Prompt '{version}' not found: {path}. Check prompt_version in config.yaml.")
+    return path.read_text(encoding="utf-8").strip()
+
+
+def open_index():
+    """Open the main collection and check it was built with the settings in config.yaml."""
+    client = chromadb.PersistentClient(path=config.CHROMA_DIR)
+    try:
+        col = client.get_collection(config.COLLECTION)
+    except Exception:
+        sys.exit("No index found. Run ingest.py, then embed_store.py.")
+    meta = col.metadata or {}
+    built_model = meta.get("embedding_model")
+    if built_model and built_model != config.EMBED_MODEL:
+        sys.exit(f"The index was built with embedding model '{built_model}' but config.yaml says "
+                 f"'{config.EMBED_MODEL}'. Vectors from different models can't be compared: "
+                 f"run embed_store.py again (or change config.yaml back).")
+    if not built_model:
+        print("Warning: index built by an old embed_store.py (no settings saved). Run ingest.py + embed_store.py again.")
+    elif (meta.get("chunk_size"), meta.get("overlap")) != (config.CHUNK_SIZE, config.CHUNK_OVERLAP):
+        print(f"Warning: index uses chunk_size={meta.get('chunk_size')}, overlap={meta.get('overlap')} but "
+              f"config.yaml says {config.CHUNK_SIZE}/{config.CHUNK_OVERLAP}. Run ingest.py + embed_store.py to apply.")
+    return col
+
+
+def index_info(col):
+    meta = {k: v for k, v in (col.metadata or {}).items() if k != "docs"}
+    return {"collection": col.name, "chunks": col.count(), **meta}
+
+
+def retrieve(collection, question, top_k=None):
+    """Return the top-k chunks as a list of dicts: chunk_id, text, source, page, chunk, ocr, distance."""
+    res = collection.query(
+        query_embeddings=embed([question]),
+        n_results=top_k or config.TOP_K,
+        include=["documents", "metadatas", "distances"],
+    )
+    return [{"chunk_id": cid, "text": doc, "distance": dist, **meta}
+            for cid, doc, meta, dist in zip(res["ids"][0], res["documents"][0],
+                                            res["metadatas"][0], res["distances"][0])]
+
+
+def build_context(hits):
     blocks = []
-    for n, (doc, meta) in enumerate(zip(docs, metas), start=1):
-        ocr_note = ", read by OCR so it may contain recognition errors" if meta.get("ocr") else ""
-        blocks.append(f"[{n}] (source: {meta['source']}, page {meta['page']}{ocr_note})\n{doc}")
+    for n, h in enumerate(hits, start=1):
+        ocr_note = ", read by OCR so it may contain recognition errors" if h.get("ocr") else ""
+        blocks.append(f"[{n}] (source: {h['source']}, page {h['page']}{ocr_note})\n{h['text']}")
     return "\n\n".join(blocks)
 
 
-def ask(collection, question, verbose=False):
-    q_vec = embed([question])[0]
-    res = collection.query(
-        query_embeddings=[q_vec],
-        n_results=config.TOP_K,
-        include=["documents", "metadatas", "distances"],
-    )
-    docs, metas, dists = res["documents"][0], res["metadatas"][0], res["distances"][0]
+def generate(question, hits, prompt):
+    return chat([
+        {"role": "system", "content": prompt},
+        {"role": "user", "content": f"Context:\n{build_context(hits)}\n\nQuestion: {question}"},
+    ]).strip()
+
+
+def ask(collection, question, prompt, log, verbose=False):
+    t0 = time.perf_counter()
+    hits = retrieve(collection, question)
 
     if verbose:
         print("\n--- retrieved chunks ---")
-        for n, (doc, meta, d) in enumerate(zip(docs, metas, dists), start=1):
-            print(f"[{n}] {meta['source']} p.{meta['page']}  distance={d:.3f}\n    {doc[:300]}...")
+        for n, h in enumerate(hits, start=1):
+            print(f"[{n}] {h['chunk_id']}  distance={h['distance']:.3f}  score={1 - h['distance']:.3f}\n"
+                  f"    {h['text'][:300]}...")
         print("------------------------")
 
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": f"Context:\n{build_context(docs, metas)}\n\nQuestion: {question}"},
-    ]
-    answer = chat(messages)
+    answer = generate(question, hits, prompt)
+    log.add(question, hits, answer, seconds=time.perf_counter() - t0)
 
     print(f"\n{answer}\n\nSources:")
-    for n, (meta, d) in enumerate(zip(metas, dists), start=1):
-        ocr_tag = "  [OCR]" if meta.get("ocr") else ""
-        print(f"  [{n}] {meta['source']}, page {meta['page']}  (distance {d:.3f}){ocr_tag}")
+    for n, h in enumerate(hits, start=1):
+        ocr_tag = "  [OCR]" if h.get("ocr") else ""
+        print(f"  [{n}] {h['source']}, page {h['page']}  ({h['chunk_id']}, score {1 - h['distance']:.3f}){ocr_tag}")
 
 
 def main():
@@ -61,25 +105,25 @@ def main():
     verbose = "-v" in args
     args = [a for a in args if a != "-v"]
 
-    client = chromadb.PersistentClient(path=config.CHROMA_DIR)
-    try:
-        collection = client.get_collection(config.COLLECTION)
-    except Exception:
-        sys.exit("No index found. Run ingest.py, then embed_store.py.")
+    collection = open_index()
+    prompt = load_prompt()
+    log = RunLog("query", config.snapshot(), prompt, index_info(collection))
 
     if args:
-        ask(collection, " ".join(args), verbose)
-        return
+        ask(collection, " ".join(args), prompt, log, verbose)
+    else:
+        print("Ask a question about your PDFs (empty line to quit).")
+        while True:
+            try:
+                q = input("\n> ").strip()
+            except (EOFError, KeyboardInterrupt):
+                break
+            if not q:
+                break
+            ask(collection, q, prompt, log, verbose)
 
-    print("Ask a question about your PDFs (empty line to quit).")
-    while True:
-        try:
-            q = input("\n> ").strip()
-        except (EOFError, KeyboardInterrupt):
-            break
-        if not q:
-            break
-        ask(collection, q, verbose)
+    if log.count:
+        print(f"\nLog saved to {log.dir}/")
 
 
 if __name__ == "__main__":

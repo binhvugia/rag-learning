@@ -1,0 +1,38 @@
+# Cấu hình pipeline RAG. Đổi tham số ở đây, không cần sửa code.
+# Mỗi lần chạy query.py / evaluate.py, cấu hình thực tế được lưu lại trong runs/<thời gian>/config.yaml.
+# Muốn dùng file cấu hình khác (ví dụ để thử nghiệm): đặt biến môi trường RAG_CONFIG=duong_dan.yaml
+
+# --- Chia chunk (đổi 2 giá trị này -> chạy lại ingest.py và embed_store.py) ---
+chunk_size: 500                # số ký tự mỗi chunk
+overlap: 50                    # số ký tự lặp lại giữa 2 chunk liền nhau (phải nhỏ hơn chunk_size)
+
+# --- Truy xuất ---
+top_k: 4                       # số chunk lấy ra cho mỗi câu hỏi
+
+# --- Model (chạy trong Ollama) ---
+embedding_model: bge-m3        # đa ngôn ngữ, tốt với tiếng Việt. Đổi model -> chạy lại embed_store.py
+llm_model: qwen2.5:7b          # "qwen2.5:3b" hoặc "llama3.2:3b" nếu máy yếu
+temperature: 0                 # 0 = luôn chọn token xác suất cao nhất, chạy lại cho cùng kết quả
+
+# --- Prompt ---
+prompt_version: v1             # đọc system prompt từ prompts/prompt_v1.txt. Sửa prompt -> tạo file prompt_v2.txt mới, đừng sửa v1
+
+# --- Đường dẫn ---
+docs_dir: docs                 # thư mục PDF / ảnh
+chunks_file: chunks.jsonl      # đầu ra của ingest.py
+chroma_dir: chroma_db          # nơi Chroma lưu index
+collection: pdf_chunks
+prompts_dir: prompts
+runs_dir: runs                 # log mỗi lần chạy
+ollama_url: http://localhost:11434
+
+# --- OCR: đọc chữ từ ảnh và PDF scan (xem ocr.py) ---
+ocr:
+  enabled: true
+  engine: ollama               # "ollama": vision model, đọc tốt chữ viết tay và tiếng Việt
+                               # "tesseract": OCR cổ điển, nhanh, tốt với chữ in rõ
+  vision_model: qwen2.5vl:7b   # "qwen2.5vl:3b" nếu máy yếu
+  tesseract_lang: vie+eng
+  min_chars: 20                # trang PDF có ít chữ hơn số này được coi là trang scan -> OCR
+  cache_dir: ocr_cache         # OCR chậm nên kết quả được lưu lại theo từng ảnh
+  image_exts: [.png, .jpg, .jpeg, .webp, .bmp, .tif, .tiff]

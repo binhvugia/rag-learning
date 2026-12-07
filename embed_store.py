@@ -2,14 +2,18 @@
 
 Usage:  python embed_store.py      (run after ingest.py)
 Rebuilds the collection from scratch each time, so deleted/changed PDFs never leave stale chunks.
+The settings used to build the index are saved in the collection's metadata, so query.py can
+warn when config.yaml no longer matches the index.
 """
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import chromadb
 
 import config
+from ingest import docs_fingerprint
 from llm import embed
 
 BATCH_SIZE = 32
@@ -22,6 +26,8 @@ def main():
         records = [json.loads(line) for line in f if line.strip()]
     if not records:
         sys.exit("No chunks to embed.")
+    if "chunk_id" not in records[0]:
+        sys.exit(f"{config.CHUNKS_FILE} was made by an old ingest.py (no chunk_id). Run ingest.py again.")
 
     client = chromadb.PersistentClient(path=config.CHROMA_DIR)
     try:
@@ -30,14 +36,21 @@ def main():
         pass  # first run: nothing to delete
     collection = client.create_collection(
         config.COLLECTION,
-        metadata={"hnsw:space": "cosine"},  # cosine distance: 0 = identical, larger = less similar
+        metadata={
+            "hnsw:space": "cosine",            # cosine distance: 0 = same direction, larger = less similar
+            "embedding_model": config.EMBED_MODEL,
+            "chunk_size": config.CHUNK_SIZE,
+            "overlap": config.CHUNK_OVERLAP,
+            "docs": docs_fingerprint(),
+            "built_at": datetime.now().isoformat(timespec="seconds"),
+        },
     )
 
     for start in range(0, len(records), BATCH_SIZE):
         batch = records[start:start + BATCH_SIZE]
         vectors = embed([r["text"] for r in batch])
         collection.add(
-            ids=[r["id"] for r in batch],
+            ids=[r["chunk_id"] for r in batch],
             documents=[r["text"] for r in batch],
             embeddings=vectors,
             metadatas=[{"source": r["source"], "page": r["page"], "chunk": r["chunk"],

@@ -1,9 +1,10 @@
-"""Run the 10 test questions and check every answer automatically.
+"""Run the test questions and check every answer automatically.
 
 Usage:
-  python evaluate.py                                   # current settings (500 / 50 / top-k 4)
+  python evaluate.py                                   # settings from config.yaml
   python evaluate.py --chunk-size 300 --overlap 30     # try smaller chunks
   python evaluate.py --top-k 2                         # try fewer retrieved chunks
+  python evaluate.py --prompt-version v2               # try another prompt (prompts/prompt_v2.txt)
 
 For each question it records which chunks were retrieved, the model's answer, and decides:
   Retrieval OK? -> were the expected file/page(s) among the top-k chunks?
@@ -11,75 +12,74 @@ For each question it records which chunks were retrieved, the model's answer, an
                    (for "not_in_docs" questions: did it say it doesn't know?)
   Error type    -> Retrieval (wrong chunks found) or Generation (right chunks, wrong answer)
 
-Results go to results_cs<size>_ov<overlap>_k<k>.csv (opens in Excel / copy into the sheet).
+Outputs:
+  results_cs<size>_ov<overlap>_k<k>.csv   summary table (opens in Excel)
+  runs/<time>/                            full log: config, prompt, every retrieved chunk with
+                                          chunk_id + score, answers, grading, summary.json
 Each chunk-size setting gets its own index in eval_db/, so your main chroma_db/ is untouched
 and re-running with only a different --top-k doesn't re-embed anything.
 """
 import argparse
 import csv
-import hashlib
 import json
 import re
+import shutil
+import time
 from pathlib import Path
 
 import chromadb
 
 import config
-from ingest import chunk_text, load_pages
-from llm import chat, embed
-from query import SYSTEM_PROMPT, build_context
+from ingest import build_records, docs_fingerprint
+from llm import embed
+from query import generate, load_prompt, retrieve
+from run_log import RunLog
+
+EVAL_DB = "eval_db"
+INDEX_FORMAT = "chunk_id-v2"  # bump when the id format or stored fields change -> old eval indexes are rebuilt
 
 DONT_KNOW = ["don't know", "do not know", "not mentioned", "not provided", "no information",
              "does not contain", "doesn't contain", "not in the context", "not specified",
              "không biết", "không đề cập", "không có thông tin"]
 
 
-def docs_fingerprint(docs_dir=config.DOCS_DIR):
-    """Hash of every PDF / image in docs/ (name + content) and the OCR settings.
-    If any file is added, removed or changed, the fingerprint changes and the index is rebuilt."""
-    h = hashlib.sha256()
-    for f in sorted(Path(docs_dir).iterdir()):
-        if f.suffix.lower() == ".pdf" or f.suffix.lower() in config.IMAGE_EXTS:
-            h.update(f.name.encode("utf-8"))
-            h.update(hashlib.sha256(f.read_bytes()).digest())
-    h.update(f"{config.OCR_ENABLED}|{config.OCR_ENGINE}|{config.OCR_MIN_CHARS}".encode("utf-8"))
-    return h.hexdigest()
-
-
 def get_collection(size, overlap):
-    client = chromadb.PersistentClient(path="eval_db")
+    client = chromadb.PersistentClient(path=EVAL_DB)
     model = re.sub(r"[^a-zA-Z0-9]", "-", config.EMBED_MODEL)
     name = f"cs{size}-ov{overlap}-{model}"
     fingerprint = docs_fingerprint()
-    col = client.get_or_create_collection(name, metadata={"hnsw:space": "cosine", "docs": fingerprint})
-    if col.count() > 0:
-        if (col.metadata or {}).get("docs") == fingerprint:
+
+    try:
+        col = client.get_collection(name)
+        meta = col.metadata or {}
+        if col.count() > 0 and meta.get("docs") == fingerprint and meta.get("format") == INDEX_FORMAT:
             print(f"Using cached index '{name}' ({col.count()} chunks)")
             return col
-        print(f"Files in {config.DOCS_DIR}/ changed since index '{name}' was built -> rebuilding")
+        print(f"Index '{name}' is out of date (files in {config.DOCS_DIR}/ or chunk_id format changed) -> rebuilding")
         client.delete_collection(name)
-        col = client.create_collection(name, metadata={"hnsw:space": "cosine", "docs": fingerprint})
+    except Exception:
+        pass  # not built yet
 
-    records = []
-    for pg in load_pages():  # same reader as ingest.py, so scanned PDFs / images are OCR'd too (cached)
-        for i, chunk in enumerate(chunk_text(pg["text"], size, overlap)):
-            records.append({"id": f"{Path(pg['source']).stem}-p{pg['page']}-c{i}", "text": chunk,
-                            "source": pg["source"], "page": pg["page"], "chunk": i, "ocr": pg["ocr"]})
+    col = client.create_collection(name, metadata={
+        "hnsw:space": "cosine", "docs": fingerprint, "format": INDEX_FORMAT,
+        "embedding_model": config.EMBED_MODEL, "chunk_size": size, "overlap": overlap,
+    })
+    records = build_records(size, overlap)  # same reader as ingest.py (scanned PDFs / images are OCR'd, cached)
     print(f"Building index '{name}': {len(records)} chunks...")
     for start in range(0, len(records), 32):
         batch = records[start:start + 32]
-        col.add(ids=[r["id"] for r in batch], documents=[r["text"] for r in batch],
+        col.add(ids=[r["chunk_id"] for r in batch], documents=[r["text"] for r in batch],
                 embeddings=embed([r["text"] for r in batch]),
                 metadatas=[{"source": r["source"], "page": r["page"], "chunk": r["chunk"], "ocr": r["ocr"]}
                            for r in batch])
     return col
 
 
-def retrieval_ok(expected, metas):
+def retrieval_ok(expected, hits):
     if not expected:
         return None  # nothing to retrieve for "not in docs" questions
-    found = {(m["source"], m["page"]) for m in metas}
-    files = {m["source"] for m in metas}
+    found = {(h["source"], h["page"]) for h in hits}
+    files = {h["source"] for h in hits}
     for e in expected:
         hit = (e["file"], e["page"]) in found if e["page"] else e["file"] in files
         if not hit:
@@ -96,25 +96,31 @@ def answer_ok(q, answer):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--chunk-size", type=int, default=config.CHUNK_SIZE)
-    ap.add_argument("--overlap", type=int, default=config.CHUNK_OVERLAP)
-    ap.add_argument("--top-k", type=int, default=config.TOP_K)
+    ap.add_argument("--chunk-size", type=int, default=None, help=f"default from config.yaml: {config.CHUNK_SIZE}")
+    ap.add_argument("--overlap", type=int, default=None, help=f"default from config.yaml: {config.CHUNK_OVERLAP}")
+    ap.add_argument("--top-k", type=int, default=None, help=f"default from config.yaml: {config.TOP_K}")
+    ap.add_argument("--prompt-version", default=None, help=f"default from config.yaml: {config.PROMPT_VERSION}")
     args = ap.parse_args()
 
+    settings = config.snapshot(chunk_size=args.chunk_size, overlap=args.overlap,
+                               top_k=args.top_k, prompt_version=args.prompt_version)
+    size, overlap, top_k = settings["chunk_size"], settings["overlap"], settings["top_k"]
+    if overlap >= size:
+        raise SystemExit("--overlap must be smaller than --chunk-size")
+    prompt = load_prompt(str(settings["prompt_version"]))
+
     questions = json.loads(Path("questions.json").read_text(encoding="utf-8"))
-    col = get_collection(args.chunk_size, args.overlap)
+    col = get_collection(size, overlap)
+    index_info = {k: v for k, v in (col.metadata or {}).items() if k != "docs"}
+    log = RunLog("evaluate", settings, prompt, {"collection": col.name, "chunks": col.count(), **index_info})
 
     rows = []
     for q in questions:
         print(f"\n[{q['id']}] {q['question']}")
-        res = col.query(query_embeddings=embed([q["question"]]), n_results=args.top_k,
-                        include=["documents", "metadatas", "distances"])
-        docs, metas, dists = res["documents"][0], res["metadatas"][0], res["distances"][0]
-        answer = chat([
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": f"Context:\n{build_context(docs, metas)}\n\nQuestion: {q['question']}"},
-        ])
-        r_ok, a_ok = retrieval_ok(q["expected_sources"], metas), answer_ok(q, answer)
+        t0 = time.perf_counter()
+        hits = retrieve(col, q["question"], top_k)
+        answer = generate(q["question"], hits, prompt)
+        r_ok, a_ok = retrieval_ok(q["expected_sources"], hits), answer_ok(q, answer)
 
         if a_ok:
             error = "OK"
@@ -123,34 +129,53 @@ def main():
         else:
             error = "Generation"  # right chunks (or nothing to find) but bad answer
 
+        log.add(q["question"], hits, answer, seconds=time.perf_counter() - t0,
+                id=q["id"], type=q["type"], expected_answer=q["expected_answer"],
+                expected_sources=q["expected_sources"], retrieval_ok=r_ok, answer_ok=a_ok, error=error)
+
         print(f"    retrieval: {'-' if r_ok is None else ('OK' if r_ok else 'MISS')} | "
               f"answer: {'OK' if a_ok else 'WRONG'} | {error}")
-        print(f"    {answer.strip()[:200]}")
+        print(f"    {answer[:200]}")
         rows.append({
             "ID": q["id"], "Type": q["type"], "Question": q["question"],
             "Expected answer": q["expected_answer"],
             "Expected source": "; ".join(f"{e['file']} p.{e['page'] or '?'}" for e in q["expected_sources"]) or "-",
-            "Retrieved (top-k)": "; ".join(f"{m['source']} p.{m['page']} ({d:.2f})" for m, d in zip(metas, dists)),
+            "Retrieved (top-k)": "; ".join(f"{h['chunk_id']} ({1 - h['distance']:.2f})" for h in hits),
             "Retrieval OK": "-" if r_ok is None else ("Yes" if r_ok else "No"),
-            "Answer": answer.strip(),
+            "Answer": answer,
             "Answer OK (auto)": "Yes" if a_ok else "No",
             "Error type (auto)": error,
         })
 
-    out = f"results_cs{args.chunk_size}_ov{args.overlap}_k{args.top_k}.csv"
+    out = f"results_cs{size}_ov{overlap}_k{top_k}"
+    if args.prompt_version:
+        out += f"_{args.prompt_version}"
+    out += ".csv"
     with open(out, "w", newline="", encoding="utf-8-sig") as f:  # utf-8-sig: Excel shows Vietnamese correctly
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
         w.writeheader()
         w.writerows(rows)
+    shutil.copy(out, log.dir / out)
 
     retr = [r for r in rows if r["Retrieval OK"] != "-"]
+    summary = {
+        "chunk_size": size, "overlap": overlap, "top_k": top_k, "prompt_version": settings["prompt_version"],
+        "retrieval_ok": f"{sum(r['Retrieval OK'] == 'Yes' for r in retr)}/{len(retr)}",
+        "answer_ok": f"{sum(r['Answer OK (auto)'] == 'Yes' for r in rows)}/{len(rows)}",
+        "retrieval_errors": sum(r["Error type (auto)"] == "Retrieval" for r in rows),
+        "generation_errors": sum(r["Error type (auto)"] == "Generation" for r in rows),
+        "wrong_ids": [r["ID"] for r in rows if r["Answer OK (auto)"] != "Yes"],
+    }
+    log.write_json("summary.json", summary)
+
     print("\n================ SUMMARY ================")
-    print(f"Settings      : chunk_size={args.chunk_size}, overlap={args.overlap}, top_k={args.top_k}")
-    print(f"Retrieval OK  : {sum(r['Retrieval OK'] == 'Yes' for r in retr)}/{len(retr)}")
-    print(f"Answers OK    : {sum(r['Answer OK (auto)'] == 'Yes' for r in rows)}/{len(rows)}")
-    print(f"Retrieval err : {sum(r['Error type (auto)'] == 'Retrieval' for r in rows)}")
-    print(f"Generation err: {sum(r['Error type (auto)'] == 'Generation' for r in rows)}")
-    print(f"Saved details : {out}")
+    print(f"Settings      : chunk_size={size}, overlap={overlap}, top_k={top_k}, "
+          f"prompt={settings['prompt_version']}, llm={settings['llm_model']}, temperature={settings['temperature']}")
+    print(f"Retrieval OK  : {summary['retrieval_ok']}")
+    print(f"Answers OK    : {summary['answer_ok']}")
+    print(f"Retrieval err : {summary['retrieval_errors']}")
+    print(f"Generation err: {summary['generation_errors']}")
+    print(f"Saved details : {out}  and  {log.dir}/")
     print("Note: the auto-check only looks for key words, so read each answer and correct the sheet if needed.")
 
 

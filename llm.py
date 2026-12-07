@@ -1,10 +1,9 @@
+"""Call the Ollama API (embedding, chat, vision) with only the Python standard library."""
 import json
-
 import urllib.error
 import urllib.request
 
 import config
-
 
 
 def _post(path, payload):
@@ -14,7 +13,7 @@ def _post(path, payload):
         headers={"Content-Type": "application/json"},
     )
     try:
-        with urllib.request.urlopen(req, timeout= 600) as resp:
+        with urllib.request.urlopen(req, timeout=600) as resp:
             return json.load(resp)
     except urllib.error.HTTPError as e:
         body = e.read().decode("utf-8", errors="replace")
@@ -24,21 +23,25 @@ def _post(path, payload):
         raise SystemExit(f"Can't reach Ollama server at {config.OLLAMA_URL}. "
                          f"Is it running? ({e.reason})")
 
-def embed(texts):
-    data = _post ("/api/embed", {"model": config.EMBED_MODEL, "input": texts})
+
+def embed(texts, model=None):
+    data = _post("/api/embed", {"model": model or config.EMBED_MODEL, "input": texts})
     return data["embeddings"]
 
-def chat(messages):
+
+def chat(messages, model=None, temperature=None):
     data = _post("/api/chat", {
-        "model": config.CHAT_MODEL,
+        "model": model or config.CHAT_MODEL,
         "messages": messages,
         "stream": False,
-        "options" :{"temperature": 0}
+        "options": {"temperature": config.TEMPERATURE if temperature is None else temperature},
     })
-    return data ["message"]["content"]
+    return data["message"]["content"]
+
 
 def vision(prompt, image_b64, model=None):
-    """Send one image (base64) + a prompt to a vision model in Ollama. Used by ocr.py."""
+    """Send one image (base64) + a prompt to a vision model in Ollama. Used by ocr.py.
+    Temperature stays 0 here: OCR should copy the text, never be creative."""
     data = _post("/api/chat", {
         "model": model or config.OCR_VISION_MODEL,
         "messages": [{"role": "user", "content": prompt, "images": [image_b64]}],

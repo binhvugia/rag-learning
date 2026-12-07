@@ -1,20 +1,105 @@
-# Simple RAG: hỏi đáp tài liệu PDF và ảnh (không dùng framework)
+# Simple RAG: hỏi đáp tài liệu PDF bằng LLM chạy trên máy
 
-Hệ thống RAG (Retrieval-Augmented Generation) tự viết bằng Python, **không dùng LangChain hay LlamaIndex**.
-Người dùng đặt câu hỏi về một bộ tài liệu PDF, kể cả **PDF scan và ảnh chụp** (đọc bằng OCR). Hệ thống tìm những đoạn liên quan nhất, rồi cho LLM trả lời **chỉ dựa trên các đoạn đó**, kèm nguồn (tên file, số trang). Nếu tài liệu không có thông tin, hệ thống trả lời là không biết.
+Bạn đặt câu hỏi bằng tiếng Việt hoặc tiếng Anh về một bộ tài liệu PDF. Hệ thống tìm các đoạn liên quan trong tài liệu, rồi cho một LLM trả lời **chỉ dựa trên các đoạn đó**, kèm tên file và số trang làm nguồn. Nếu tài liệu không có thông tin, hệ thống trả lời là không biết thay vì tự bịa.
 
-Mọi thứ chạy **trên máy local**: Ollama cho model, Chroma cho vector database. Không gửi dữ liệu ra ngoài.
+- Tự viết bằng Python, **không dùng LangChain hay LlamaIndex**, để thấy rõ từng bước của RAG (Retrieval-Augmented Generation).
+- Chạy hoàn toàn **trên máy cá nhân**: model chạy bằng [Ollama](https://ollama.com), vector lưu trong [Chroma](https://www.trychroma.com). Không gửi dữ liệu ra ngoài.
+- Đọc được cả PDF scan và ảnh chụp (OCR).
+- Có bộ câu hỏi test để đo độ chính xác khi thay đổi tham số.
 
-## Luồng hoạt động
+Đây là project học tập. Mọi tài liệu dùng trong project đều là tài liệu công khai, không có dữ liệu khách hàng.
+
+## Mục lục
+
+1. [Ví dụ](#ví-dụ)
+2. [Chạy thử nhanh](#chạy-thử-nhanh)
+3. [Cách hoạt động](#cách-hoạt-động)
+4. [Kết quả đánh giá](#kết-quả-đánh-giá)
+5. [Cấu trúc thư mục](#cấu-trúc-thư-mục)
+6. [Hướng dẫn chi tiết](#hướng-dẫn-chi-tiết): cấu hình, log, chunk_id, OCR
+7. [Bộ tài liệu](#bộ-tài-liệu)
+8. [Giới hạn và hướng phát triển](#giới-hạn-và-hướng-phát-triển)
+
+## Ví dụ
+
+Kết quả chạy thật (rút gọn) với một câu hỏi tiếng Việt trên tài liệu tiếng Anh:
+
+```text
+> python query.py "Một subnet /26 có bao nhiêu host sử dụng được?"
+
+Một subnet /26 có 62 host sử dụng được [1].
+
+Sources:
+  [1] networking_basics_subnetting.pdf, page 2  (score 0.69)
+  [2] networking_basics_subnetting.pdf, page 1  (score 0.67)
+  ...
+```
+
+Và với một câu hỏi mà tài liệu không có câu trả lời:
+
+```text
+> python query.py "What is the name of the CEO of Northwind Coffee Co.?"
+
+I don't know based on the provided documents.
+```
+
+`[1]` là số thứ tự của đoạn tài liệu mà model đã dùng. `score` cho biết đoạn đó giống câu hỏi đến mức nào (từ 0 đến 1, càng lớn càng giống).
+
+## Chạy thử nhanh
+
+**Cần có:** Python 3.10 trở lên, [Ollama](https://ollama.com), RAM tối thiểu 8 GB (nên có 16 GB) và khoảng 6 GB ổ cứng cho model.
+
+```bash
+# 1. Tải code
+git clone https://github.com/binhvugia/rag-learning.git
+cd rag-learning
+
+# 2. Tải model (Ollama phải đang chạy)
+ollama pull bge-m3          # model embedding: biến chữ thành vector, hỗ trợ tiếng Việt
+ollama pull qwen2.5:7b      # model trả lời. Máy yếu: dùng qwen2.5:3b và sửa llm_model trong config.yaml
+
+# 3. Cài thư viện Python
+python -m venv venv
+venv\Scripts\activate       # Mac/Linux: source venv/bin/activate
+pip install -r requirements.txt
+
+# 4. Tải tài liệu và tạo index
+python download_docs.py     # tải các PDF công khai về docs/
+python ingest.py            # đọc PDF, cắt thành các đoạn nhỏ (chunk)
+python embed_store.py       # tạo vector cho từng đoạn và lưu vào Chroma
+
+# 5. Hỏi
+python query.py "How many days of annual leave does a full-time employee get from the third year?"
+```
+
+Trên Windows PowerShell, nếu lệnh `activate` báo lỗi "running scripts is disabled", chạy lệnh này trước:
+`Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`
+
+Các lệnh khác:
+
+```bash
+python query.py                       # hỏi liên tục, Enter dòng trống để thoát
+python query.py -v "..."              # in thêm các đoạn tài liệu tìm được và điểm của chúng
+python evaluate.py                    # chạy bộ câu hỏi test và chấm điểm
+python run_experiments.py             # chạy test với 5 bộ tham số khác nhau, tự điền bảng kết quả bên dưới
+python inspect_chunk.py northwind_employee_handbook_p1_c0   # xem một bản ghi được lưu trong Chroma
+```
+
+## Cách hoạt động
+
+RAG có hai giai đoạn:
+
+- **Indexing** (chuẩn bị, chạy một lần): đọc PDF → cắt thành các đoạn khoảng 500 ký tự → biến mỗi đoạn thành một vector (dãy 1024 số thể hiện nghĩa của đoạn) → lưu vào Chroma.
+- **Querying** (mỗi lần hỏi): biến câu hỏi thành vector → tìm 4 đoạn có vector gần nhất → đưa 4 đoạn đó cùng câu hỏi cho LLM → LLM trả lời và ghi nguồn.
 
 ```mermaid
 flowchart LR
-    subgraph IDX["Indexing"]
-        A["PDF"] -->|"pypdf"| B["Text + metadata"]
+    subgraph IDX["Indexing: ingest.py + embed_store.py"]
+        A["PDF"] -->|"pypdf"| B["Text + tên file, trang"]
         S["PDF scan / ảnh"] -->|"OCR"| B
         B -->|"chunk 500 / overlap 50"| C["Chunks"] -->|"bge-m3"| D[("Chroma")]
     end
-    subgraph QRY["Querying"]
+    subgraph QRY["Querying: query.py"]
         Q["Câu hỏi"] -->|"bge-m3"| R["Top-4 chunk"] -->|"prompt"| L["qwen2.5:7b"] --> ANS["Trả lời + nguồn"]
     end
     D -.-> R
@@ -22,97 +107,27 @@ flowchart LR
 
 Sơ đồ chi tiết và giải thích từng bước: [notes/so-do-luong-rag.md](notes/so-do-luong-rag.md)
 
-## Tài liệu học
+## Kết quả đánh giá
 
-- [Ghi chú kiến thức: LLM cơ bản và Hiểu RAG](notes/kien-thuc-llm-rag.md): trả lời các câu hỏi kiến thức của Thứ 3 và Thứ 4
-- [Sơ đồ luồng RAG (Indexing & Querying)](notes/so-do-luong-rag.md)
-- Bảng kết quả 10 câu hỏi kèm phân tích nguyên nhân: xem mục [Kết quả](#kết-quả) bên dưới và các file `results_*.csv` trong repo
+Bộ test có 10 câu hỏi (`questions.json`), mỗi câu kèm đáp án và trang tài liệu chứa đáp án:
 
-## Cấu trúc thư mục
+- **direct** (5 câu): đáp án nằm trọn trong một đoạn. Có 1 câu hỏi bằng tiếng Việt.
+- **multi** (3 câu): phải ghép thông tin từ 2 đoạn trở lên.
+- **not_in_docs** (2 câu): tài liệu không có thông tin, hệ thống phải trả lời là không biết.
 
-| File | Vai trò |
-|---|---|
-| `config.py` | Cấu hình chung: model, chunk size, overlap, top-k, đường dẫn |
-| `llm.py` | Gọi Ollama API (embedding và chat), chỉ dùng thư viện chuẩn của Python |
-| `ingest.py` | Đọc PDF và ảnh trong `docs/` (trang scan và ảnh thì qua OCR), chia chunk theo từng trang, giữ metadata → `chunks.jsonl` |
-| `ocr.py` | OCR: đọc chữ từ ảnh và trang PDF scan bằng vision model (Ollama) hoặc Tesseract, có cache |
-| `embed_store.py` | Tạo embedding cho từng chunk và lưu vào Chroma (`chroma_db/`) |
-| `query.py` | Hỏi đáp: tìm top-k → ghép prompt → gọi LLM → in câu trả lời và nguồn |
-| `evaluate.py` | Chạy 10 câu hỏi test, tự kiểm tra truy xuất và câu trả lời, xuất file CSV |
-| `run_experiments.py` | Chạy `evaluate.py` với cả 5 cấu hình và tự điền bảng kết quả trong README |
-| `questions.json` | 10 câu hỏi test kèm đáp án và nguồn mong đợi |
-| `docs/` | Thư mục chứa PDF và ảnh (chỉ đưa tài liệu công khai lên GitHub) |
-| `notes/` | Ghi chú kiến thức và sơ đồ luồng RAG |
-| `results_*.csv` | Kết quả chạy `evaluate.py` với từng cấu hình |
+`evaluate.py` tự chấm mỗi câu theo hai tiêu chí:
 
-## Cài đặt
+- **Truy xuất đúng:** trong các đoạn tìm được có đoạn thuộc đúng trang chứa đáp án không. Chỉ tính cho 8 câu có đáp án trong tài liệu.
+- **Trả lời đúng:** câu trả lời có chứa các ý chính của đáp án không. Với 2 câu not_in_docs: có nói là không biết không.
 
-Yêu cầu: Python 3.10 trở lên và [Ollama](https://ollama.com).
+Câu sai được xếp vào một trong hai loại lỗi:
 
-```bash
-ollama pull bge-m3          # model embedding (đa ngôn ngữ, hỗ trợ tiếng Việt)
-ollama pull qwen2.5:7b      # model trả lời
-
-python -m venv venv
-venv\Scripts\activate       # Mac/Linux: source venv/bin/activate
-pip install -r requirements.txt
-ollama pull qwen2.5vl:7b    # model OCR (vision), chỉ cần nếu có PDF scan hoặc ảnh
-```
-
-Trên Windows PowerShell, nếu báo lỗi "running scripts is disabled", chạy lệnh này trước:
-`Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`
-
-## Cách chạy
-
-```bash
-# 1. Bỏ 3–5 file PDF công khai vào docs/
-python ingest.py            # đọc PDF và chia chunk
-python embed_store.py       # tạo embedding và lưu vào Chroma
-
-# 2. Hỏi đáp
-python query.py "How many days of annual leave do I get?"
-python query.py -v "..."    # -v: xem 4 chunk được tìm thấy và distance
-python query.py             # chế độ hỏi liên tục
-
-# 3. Đánh giá
-python evaluate.py                              # cấu hình mặc định
-python evaluate.py --chunk-size 300 --overlap 30
-python evaluate.py --top-k 2
-python run_experiments.py                       # chạy cả 5 cấu hình và tự điền bảng kết quả bên dưới
-```
-
-### Đọc dữ liệu từ ảnh (OCR)
-
-Bỏ ảnh (`.jpg`, `.png`, ...) hoặc PDF scan vào `docs/` rồi chạy lại `ingest.py` và `embed_store.py`. Trang PDF có ít hơn 20 ký tự text được coi là trang scan và tự động chạy OCR. Chunk đọc bằng OCR được đánh dấu `[OCR]` trong phần nguồn.
-
-```bash
-python ocr.py anh_ghi_chep.jpg                      # thử OCR riêng một file, in ra chữ đọc được
-python ocr.py tai_lieu_scan.pdf --engine tesseract
-```
-
-Hai engine, chọn bằng `OCR_ENGINE` trong `config.py`:
-
-| Engine | Ưu điểm | Nhược điểm |
-|---|---|---|
-| `ollama` (mặc định, `qwen2.5vl:7b`) | Đọc tốt chữ viết tay và tiếng Việt có dấu, không cần cài thêm chương trình | Chậm hơn, không có độ tin cậy, đôi khi tự "sửa" chữ |
-| `tesseract` | Nhanh, có độ tin cậy (%), rất chính xác với chữ in | Gần như không đọc được chữ viết tay; cần cài [Tesseract](https://github.com/UB-Mannheim/tesseract/wiki) (chọn Vietnamese) và `pip install pytesseract` |
-
-Với Tesseract, `ocr.py` làm đủ các bước tiền xử lý OCR cổ điển: xoay theo EXIF, chuyển ảnh xám, phóng to ảnh nhỏ, lọc trung vị khử nhiễu, tăng tương phản, nhị phân hóa Otsu và tự phát hiện trang bị xoay 90°/180°/270°. Kết quả OCR được lưu trong `ocr_cache/`, nên chạy lại không phải OCR lại.
-
-Chỉ cần chạy lại `ingest.py` và `embed_store.py` khi thay đổi PDF hoặc model embedding.
-
-## Đánh giá
-
-10 câu hỏi trong `questions.json`, gồm 3 loại:
-- **direct** (5 câu): đáp án nằm rõ trong một đoạn. Có 1 câu hỏi bằng tiếng Việt để thử khả năng đa ngôn ngữ.
-- **multi** (3 câu): cần tổng hợp từ 2 đoạn trở lên.
-- **not_in_docs** (2 câu): tài liệu không có thông tin, nên hệ thống phải trả lời là không biết.
-
-Cách phân loại lỗi:
-- **Lỗi truy xuất (Retrieval):** top-k không chứa đoạn có đáp án, nên model không có thông tin để trả lời.
-- **Lỗi sinh (Generation):** đã lấy đúng đoạn, nhưng model trả lời sai, thiếu ý hoặc tự bịa.
+- **Lỗi truy xuất:** không tìm được đoạn chứa đáp án, nên model không có thông tin để trả lời. Sửa bằng cách đổi chunk_size, overlap, top_k hoặc model embedding.
+- **Lỗi sinh:** đã tìm đúng đoạn nhưng model trả lời sai, thiếu ý hoặc tự bịa. Sửa bằng cách đổi prompt hoặc model LLM.
 
 ### Kết quả
+
+> Bảng dưới đây đo trên phiên bản đầu, khi bộ tài liệu mới có **3 tài liệu**. Bộ tài liệu hiện có 14 tài liệu và cần chạy lại `python run_experiments.py`. Khi có nhiều tài liệu hơn, đoạn của tài liệu khác có thể chen vào top-k, nên điểm truy xuất có thể giảm.
 
 | chunk_size / overlap | top_k | Truy xuất đúng (/8) | Trả lời đúng (/10) | Ghi chú |
 |---|---|---|---|---|
@@ -134,7 +149,109 @@ Cách phân loại lỗi:
 - **Câu tiếng Việt (3):** đúng ở mọi cấu hình, cho thấy bge-m3 xử lý tốt câu hỏi tiếng Việt trên tài liệu tiếng Anh.
 - **Lưu ý:** bộ test chỉ có 10 câu và 3 tài liệu ngắn, nên chênh lệch 1 câu chưa đủ để kết luận chắc chắn. Với bộ tài liệu này, 1000 / 100 + top-k 4 hoặc 500 / 50 + top-k 8 cho kết quả tốt nhất; với tài liệu dài hơn cần thử lại.
 
-## Giới hạn
+Chi tiết từng câu (câu trả lời, đoạn tìm được, điểm) nằm trong các file `results_*.csv`.
+
+## Cấu trúc thư mục
+
+| File | Vai trò |
+|---|---|
+| `config.yaml` | **Mọi tham số**: chunk_size, overlap, top_k, model embedding, model LLM, temperature, phiên bản prompt, đường dẫn, OCR |
+| `config.py` | Đọc và kiểm tra `config.yaml` |
+| `prompts/` | System prompt (chỉ dẫn gửi cho LLM) theo phiên bản: `prompt_v1.txt`, ... |
+| `llm.py` | Gọi Ollama API (embedding và chat), chỉ dùng thư viện chuẩn của Python |
+| `ingest.py` | Đọc PDF và ảnh trong `docs/`, cắt chunk theo từng trang, gán `chunk_id` → `chunks.jsonl` |
+| `ocr.py` | Đọc chữ từ ảnh và trang PDF scan bằng vision model (Ollama) hoặc Tesseract, có cache |
+| `embed_store.py` | Tạo embedding cho từng chunk và lưu vào Chroma (`chroma_db/`) |
+| `query.py` | Hỏi đáp: tìm top-k → ghép prompt → gọi LLM → in câu trả lời và nguồn |
+| `run_log.py` | Ghi log mỗi lần chạy ra `runs/<thời gian>/` |
+| `evaluate.py` | Chạy bộ câu hỏi test, tự chấm truy xuất và câu trả lời, xuất file CSV |
+| `run_experiments.py` | Chạy `evaluate.py` với 5 bộ tham số và tự điền bảng kết quả trong README |
+| `inspect_chunk.py` | Mở một bản ghi trong Chroma và in mọi trường |
+| `download_docs.py` | Tải các PDF công khai trong `docs_sources.yaml` về `docs/` |
+| `docs_sources.yaml` | Danh sách tài liệu: link, ngôn ngữ, giấy phép |
+| `questions.json` | 10 câu hỏi test kèm đáp án và nguồn mong đợi |
+| `docs/` | PDF và ảnh dùng làm dữ liệu |
+| `notes/` | Sơ đồ luồng RAG và ghi chú kỹ thuật |
+| `results_*.csv` | Kết quả `evaluate.py` với từng bộ tham số |
+| `runs/` | Log mỗi lần chạy (tự tạo khi chạy) |
+
+Các thư mục `chroma_db/`, `eval_db/`, `ocr_cache/` và file `chunks.jsonl` được tạo ra khi chạy, không có trên GitHub.
+
+## Hướng dẫn chi tiết
+
+### Cấu hình: `config.yaml`
+
+Mọi tham số ảnh hưởng tới kết quả nằm trong `config.yaml`, không nằm trong code:
+
+| Tham số | Mặc định | Ý nghĩa | Đổi xong cần chạy lại |
+|---|---|---|---|
+| `chunk_size` / `overlap` | 500 / 50 | Độ dài mỗi đoạn (ký tự) và phần lặp lại giữa hai đoạn liền nhau | `ingest.py` + `embed_store.py` |
+| `top_k` | 4 | Số đoạn lấy ra cho mỗi câu hỏi | không cần |
+| `embedding_model` | `bge-m3` | Model biến chữ thành vector | `embed_store.py` (`query.py` dừng lại nếu index dùng model khác) |
+| `llm_model` | `qwen2.5:7b` | Model viết câu trả lời | không cần |
+| `temperature` | 0 | Độ ngẫu nhiên khi sinh chữ. 0 = chạy lại cho cùng kết quả | không cần |
+| `prompt_version` | `v1` | Dùng file `prompts/prompt_v1.txt` | không cần |
+
+Muốn thử prompt mới thì tạo file `prompts/prompt_v2.txt`, giữ nguyên `prompt_v1.txt` để so sánh, rồi chạy `python evaluate.py --prompt-version v2`.
+
+`evaluate.py` nhận `--chunk-size`, `--overlap`, `--top-k`, `--prompt-version` để ghi đè tạm thời. Muốn dùng hẳn một file cấu hình khác: `RAG_CONFIG=exp.yaml python evaluate.py` (PowerShell: `$env:RAG_CONFIG="exp.yaml"`).
+
+### Log mỗi lần chạy: `runs/<thời gian>/`
+
+Mỗi lần chạy `query.py` (cả phiên hỏi liên tục) hoặc `evaluate.py` tạo một thư mục, ví dụ `runs/2026-12-07_10-15-30/`, để sau này biết kết quả nào được tạo bằng tham số nào:
+
+| File | Nội dung |
+|---|---|
+| `config.yaml` | Cấu hình thực tế đã dùng (kể cả tham số ghi đè từ dòng lệnh), lệnh đã chạy, thông tin index |
+| `prompt.txt` | System prompt đã gửi cho LLM |
+| `log.jsonl` | Mỗi câu hỏi một dòng JSON: câu hỏi, các đoạn tìm được (`chunk_id`, file, trang, `distance`, `score = 1 − distance`, nội dung), câu trả lời, thời gian. `evaluate.py` ghi thêm đáp án mong đợi và kết quả chấm |
+| `summary.json`, `results_*.csv` | Chỉ có ở `evaluate.py`: tổng kết và bảng kết quả |
+
+### chunk_id
+
+Mỗi đoạn có một id cố định dạng `<tên file>_p<trang>_c<số thứ tự trong trang>`, ví dụ `northwind_employee_handbook_p2_c3` là đoạn thứ 4 (đếm từ 0) của trang 2 trong file `northwind_employee_handbook.pdf`. Chạy lại `ingest.py` với cùng file và cùng `chunk_size` / `overlap` thì luôn ra cùng id, nên so sánh được log giữa các lần chạy. Nếu hai file trùng tên khi bỏ đuôi (`a.pdf` và `a.png`), `ingest.py` dừng lại và báo đổi tên.
+
+Mỗi bản ghi trong Chroma lưu những gì và từng trường dùng để làm gì: [notes/ban-ghi-chroma.md](notes/ban-ghi-chroma.md)
+
+### Đọc dữ liệu từ ảnh (OCR)
+
+Bỏ ảnh (`.jpg`, `.png`, ...) hoặc PDF scan vào `docs/` rồi chạy lại `ingest.py` và `embed_store.py`. Trang PDF có ít hơn 20 ký tự text được coi là trang scan và tự động chạy OCR. Đoạn đọc bằng OCR được đánh dấu `[OCR]` trong phần nguồn.
+
+```bash
+ollama pull qwen2.5vl:7b                            # model OCR, chỉ cần khi có PDF scan hoặc ảnh
+python ocr.py anh_ghi_chep.jpg                      # thử OCR riêng một file, in ra chữ đọc được
+python ocr.py tai_lieu_scan.pdf --engine tesseract
+```
+
+Hai engine, chọn bằng `ocr.engine` trong `config.yaml`:
+
+| Engine | Ưu điểm | Nhược điểm |
+|---|---|---|
+| `ollama` (mặc định, `qwen2.5vl:7b`) | Đọc tốt chữ viết tay và tiếng Việt có dấu, không cần cài thêm chương trình | Chậm hơn, không có độ tin cậy, đôi khi tự "sửa" chữ |
+| `tesseract` | Nhanh, có độ tin cậy (%), rất chính xác với chữ in | Gần như không đọc được chữ viết tay; cần cài [Tesseract](https://github.com/UB-Mannheim/tesseract/wiki) (chọn Vietnamese) và `pip install pytesseract` |
+
+Với Tesseract, `ocr.py` làm đủ các bước tiền xử lý OCR cổ điển: xoay theo EXIF, chuyển ảnh xám, phóng to ảnh nhỏ, lọc trung vị khử nhiễu, tăng tương phản, nhị phân hóa Otsu và tự phát hiện trang bị xoay 90°/180°/270°. Kết quả OCR được lưu trong `ocr_cache/`, nên chạy lại không phải OCR lại.
+
+## Bộ tài liệu
+
+14 tài liệu công khai, **không dùng dữ liệu khách hàng**. Danh sách đầy đủ (link, giấy phép) ở `docs_sources.yaml`.
+
+| Chủ đề | Tài liệu | Ngôn ngữ |
+|---|---|---|
+| Nhân sự | Northwind Employee Handbook (tự tạo), DOL: Employee's Guide to FMLA | en |
+| An toàn lao động | OSHA 3021 Workers' Rights | en |
+| An toàn lao động | OSHA 3520 *Những điều cần biết về OSHA*, OSHA 3453-B *Tóm lược về OSHA* | **vi** |
+| Bảo mật dữ liệu | FTC: Protecting Personal Information, FTC: Data Breach Response | en |
+| An ninh mạng | NIST CSF 2.0, NIST SP 1299 (CSF 2.0 Overview) | en |
+| Mạng máy tính | Networking Basics: Subnetting (tự tạo) | en |
+| Hướng dẫn sản phẩm | AquaPure X200 User Manual (tự tạo), Raspberry Pi 5 Product Brief | en |
+| AI | Lewis et al. 2020 (bài báo RAG), Vaswani et al. 2017 (Transformer) | en |
+
+Ba tài liệu "tự tạo" (Northwind, AquaPure, Networking Basics) là tài liệu mẫu về một công ty và sản phẩm giả lập, viết riêng cho project để kiểm tra RAG. Chỉ tài liệu tự tạo và tài liệu của chính phủ Mỹ (public domain) được đưa lên GitHub. Raspberry Pi và hai bài báo arXiv có bản quyền nên không có trong repo: chạy `python download_docs.py` để tải về.
+
+## Giới hạn và hướng phát triển
+
+**Giới hạn hiện tại:**
 
 - **Chia chunk theo ký tự:** có thể cắt ngang giữa câu hoặc giữa bảng. Overlap 50 ký tự chỉ giảm được một phần vấn đề.
 - **Chia theo từng trang:** đoạn văn kéo dài qua hai trang bị tách thành hai chunk riêng.
@@ -148,6 +265,4 @@ Cách phân loại lỗi:
 - **LLM vẫn có thể bịa:** prompt giảm nguy cơ này nhưng không loại bỏ hoàn toàn. Cần kiểm tra trích dẫn.
 - **Tạo lại toàn bộ index** mỗi lần chạy `embed_store.py`, không cập nhật từng phần.
 
-## Hướng phát triển
-
-Chia chunk theo câu hoặc đoạn văn, thêm ngưỡng distance, hybrid search, re-ranking, tăng chất lượng OCR (PaddleOCR, VietOCR, nhận dạng bảng), giao diện web (Streamlit), và so sánh với bản dùng LlamaIndex hoặc LangChain.
+**Hướng phát triển:** chia chunk theo câu hoặc đoạn văn, thêm ngưỡng distance, hybrid search, re-ranking, tăng chất lượng OCR (PaddleOCR, VietOCR, nhận dạng bảng), giao diện web (Streamlit), và so sánh với bản dùng LlamaIndex hoặc LangChain.

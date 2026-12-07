@@ -1,6 +1,6 @@
 """OCR: read text from images (photos, scans) and from scanned PDF pages.
 
-Two engines (set config.OCR_ENGINE, or --engine on the command line):
+Two engines (set ocr.engine in config.yaml, or --engine on the command line):
   ollama     a vision model running in Ollama (default qwen2.5vl:7b).
              Reads handwriting and Vietnamese diacritics well. Slower, and like any LLM it can
              occasionally "fix" or invent words, so check important numbers.
@@ -115,7 +115,7 @@ def _ocr_tesseract(img):
         )
     except pytesseract.TesseractNotFoundError:
         sys.exit("Tesseract program not found. Install it (Windows: github.com/UB-Mannheim/tesseract, "
-                 "tick 'Vietnamese'), or set OCR_ENGINE = 'ollama' in config.py.")
+                 "tick 'Vietnamese'), or set ocr: engine: ollama in config.yaml.")
 
     # Post-processing: group words into lines using Tesseract's own layout numbers.
     lines, confs = {}, []

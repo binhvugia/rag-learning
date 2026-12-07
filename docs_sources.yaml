@@ -1,0 +1,111 @@
+# Bộ tài liệu cho RAG: chỉ dùng tài liệu CÔNG KHAI, không dùng dữ liệu khách hàng.
+# download_docs.py đọc file này và tải PDF về docs/.
+#
+# commit: true  -> được đưa lên GitHub (tài liệu mẫu tự tạo, hoặc tài liệu của chính phủ Mỹ thuộc public domain)
+# commit: false -> chỉ tải về máy để học, không đưa lên GitHub (có bản quyền của tác giả / công ty)
+#                  .gitignore đã bỏ qua các file này.
+
+documents:
+  # --- 3 tài liệu mẫu tự tạo (đã có sẵn trong repo, không cần tải) ---
+  - file: northwind_employee_handbook.pdf
+    title: Northwind Coffee Co. Employee Handbook (công ty giả lập)
+    topic: nhân sự
+    lang: en
+    license: tự tạo cho project
+    commit: true
+  - file: aquapure_x200_user_manual.pdf
+    title: AquaPure X200 User Manual (sản phẩm giả lập)
+    topic: hướng dẫn sử dụng
+    lang: en
+    license: tự tạo cho project
+    commit: true
+  - file: networking_basics_subnetting.pdf
+    title: Networking Basics - Subnetting
+    topic: mạng máy tính
+    lang: en
+    license: tự tạo cho project
+    commit: true
+
+  # --- Nhân sự / quyền người lao động (US Department of Labor) ---
+  - file: dol_fmla_employee_guide.pdf
+    url: https://www.dol.gov/sites/dolgov/files/WHD/legacy/files/employeeguide.pdf
+    title: "Need Time? The Employee's Guide to the Family and Medical Leave Act"
+    topic: nhân sự
+    lang: en
+    license: US Government work (public domain)
+    commit: true
+    note: dol.gov chặn tải bằng script (HTTP 403) -> mở link bằng trình duyệt và lưu tay
+  - file: osha3021_workers_rights.pdf
+    url: https://www.osha.gov/Publications/OSHA3021.pdf
+    title: "Workers' Rights (OSHA 3021)"
+    topic: an toàn lao động
+    lang: en
+    license: public domain (ghi rõ trong tài liệu)
+    commit: true
+  - file: osha3520_all_about_osha_vi.pdf
+    url: https://osha.gov/Publications/3520AllAboutOSHA-Vietnamese.pdf
+    title: "Những điều cần biết về OSHA (OSHA 3520, tiếng Việt)"
+    topic: an toàn lao động
+    lang: vi
+    license: US Government work (public domain)
+    commit: true
+  - file: osha3453_at_a_glance_vi.pdf
+    url: https://www.osha.gov/Publications/3453-B-at-a-glance-vietnamese.pdf
+    title: "Tóm lược về OSHA (OSHA 3453-B, tiếng Việt)"
+    topic: an toàn lao động
+    lang: vi
+    license: US Government work (public domain)
+    commit: true
+
+  # --- Bảo mật dữ liệu (FTC, NIST) ---
+  - file: ftc_protecting_personal_information.pdf
+    url: https://www.ftc.gov/system/files/documents/plain-language/pdf-0136_proteting-personal-information.pdf
+    title: "Protecting Personal Information: A Guide for Business"
+    topic: bảo mật dữ liệu
+    lang: en
+    license: US Government work (public domain)
+    commit: true
+  - file: ftc_data_breach_response.pdf
+    url: https://www.bulkorder.ftc.gov/sites/bulkorder.ftc.gov/files/publications/560a_data_breach_response_guide_for_business_aug2023-508_0.pdf
+    title: "Data Breach Response: A Guide for Business"
+    topic: bảo mật dữ liệu
+    lang: en
+    license: US Government work (public domain)
+    commit: true
+  - file: nist_csf_2_0.pdf
+    url: https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf
+    title: "The NIST Cybersecurity Framework (CSF) 2.0"
+    topic: an ninh mạng
+    lang: en
+    license: US Government work (public domain)
+    commit: true
+  - file: nist_sp1299_csf_overview.pdf
+    url: https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.1299.pdf
+    title: "NIST CSF 2.0: Resource & Overview Guide (SP 1299)"
+    topic: an ninh mạng
+    lang: en
+    license: US Government work (public domain)
+    commit: true
+
+  # --- Tài liệu sản phẩm và bài báo (công khai nhưng có bản quyền -> không commit) ---
+  - file: raspberry_pi_5_product_brief.pdf
+    url: https://datasheets.raspberrypi.com/rpi5/raspberry-pi-5-product-brief.pdf
+    title: "Raspberry Pi 5 Product Brief"
+    topic: hướng dẫn sản phẩm
+    lang: en
+    license: © Raspberry Pi Ltd, tải công khai
+    commit: false
+  - file: lewis2020_rag.pdf
+    url: https://arxiv.org/pdf/2005.11401
+    title: "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks (Lewis et al., 2020)"
+    topic: AI / RAG
+    lang: en
+    license: arXiv (bản quyền của tác giả)
+    commit: false
+  - file: vaswani2017_attention.pdf
+    url: https://arxiv.org/pdf/1706.03762
+    title: "Attention Is All You Need (Vaswani et al., 2017)"
+    topic: AI / Transformer
+    lang: en
+    license: arXiv (bản quyền của tác giả)
+    commit: false

@@ -9,11 +9,21 @@ eval_db/
 chunks.jsonl
 ocr_cache/
 
-# PDF: chỉ đưa lên các file mẫu công khai, bỏ qua mọi PDF khác
+# PDF: chỉ đưa lên tài liệu mẫu tự tạo và tài liệu public domain (xem docs_sources.yaml, commit: true).
+# Mọi PDF khác (có bản quyền, hoặc dữ liệu riêng) chỉ nằm trên máy. Tải lại bằng: python download_docs.py
 docs/*.pdf
+docs/*.part
 !docs/northwind_employee_handbook.pdf
 !docs/aquapure_x200_user_manual.pdf
 !docs/networking_basics_subnetting.pdf
+!docs/dol_fmla_employee_guide.pdf
+!docs/osha3021_workers_rights.pdf
+!docs/osha3520_all_about_osha_vi.pdf
+!docs/osha3453_at_a_glance_vi.pdf
+!docs/ftc_protecting_personal_information.pdf
+!docs/ftc_data_breach_response.pdf
+!docs/nist_csf_2_0.pdf
+!docs/nist_sp1299_csf_overview.pdf
 
 # Ảnh trong docs/ (ảnh chụp ghi chép cá nhân): không đưa lên GitHub
 docs/*.png
@@ -23,6 +33,9 @@ docs/*.webp
 docs/*.bmp
 docs/*.tif
 docs/*.tiff
+
+# Ghi chú cá nhân: chỉ để trên máy, không đưa lên GitHub
+ghi-chu-ca-nhan/
 
 # Hệ điều hành / editor
 .DS_Store
