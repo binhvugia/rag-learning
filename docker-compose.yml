@@ -3,7 +3,11 @@
 #   docker compose up -d                               Chroma server (cổng 8000) + trang xem chunk (cổng 8501)
 #   docker compose run app python ingest.py            chạy một script bất kỳ, ví dụ ingest / embed_store / query
 #   docker compose logs -f                             xem log (hoặc Docker Desktop -> Containers -> Logs)
-#   docker compose down                                tắt
+#   docker compose down                                tắt (KHÔNG thêm -v: -v xoá luôn index trong volume)
+#
+# Index Chroma nằm trong Docker volume "rag-chroma-data", không phải thư mục chroma_db/ trên máy.
+#   docker compose run --rm seed      chép chroma_db/ (bản trong repo) vào volume, làm một lần
+#   docker compose run --rm export    chép index trong volume ra chroma_db/ (trước khi commit lên GitHub)
 #
 # Ollama vẫn chạy trên Windows; các container gọi tới nó qua host.docker.internal.
 
@@ -25,6 +29,7 @@ x-app: &app                          # cấu hình chung cho các container ch�
     OLLAMA_URL: http://host.docker.internal:11434
     PYTHONUNBUFFERED: "1"            # in log ngay lập tức để Docker Desktop thấy được
     PYTHONIOENCODING: utf-8
+    TZ: "ICT-7"                      # giờ Việt Nam (UTC+7): tên thư mục runs/ và giờ trong log khớp giờ trên máy
     HOST: 0.0.0.0
     PORT: "8501"
   depends_on:
@@ -32,12 +37,12 @@ x-app: &app                          # cấu hình chung cho các container ch�
   logging: *logging
 
 services:
-  chroma:                            # Chroma server, chỉ service này mở thư mục chroma_db/
+  chroma:                            # Chroma server, chỉ service này mở index
     image: rag-learning
     build: .
     command: ["chroma", "run", "--path", "/data", "--host", "0.0.0.0", "--port", "8000"]
     volumes:
-      - ./chroma_db:/data
+      - chroma_data:/data              # index nằm trong Docker volume, không phải chroma_db/ trên máy
     ports:
       - "127.0.0.1:8000:8000"        # chỉ máy này truy cập được
     logging: *logging
@@ -52,3 +57,23 @@ services:
     <<: *app
     profiles: ["tools"]              # không tự chạy khi "docker compose up"
     command: ["python", "query.py"]
+
+  seed:                              # docker compose run --rm seed  (tắt chroma trước: docker compose down)
+    image: rag-learning
+    profiles: ["tools"]
+    volumes:
+      - ./chroma_db:/seed:ro
+      - chroma_data:/data
+    entrypoint: ["sh", "-c", "cp -a /seed/. /data/ && echo 'Copied chroma_db/ -> volume rag-chroma-data' && ls -la /data"]
+
+  export:                            # docker compose run --rm export  (tắt chroma trước: docker compose down)
+    image: rag-learning
+    profiles: ["tools"]
+    volumes:
+      - chroma_data:/data:ro
+      - ./chroma_db:/out
+    entrypoint: ["sh", "-c", "rm -rf /out/* && cp -a /data/. /out/ && echo 'Copied volume rag-chroma-data -> chroma_db/' && ls -la /out"]
+
+volumes:
+  chroma_data:
+    name: rag-chroma-data            # tên hiện trong Docker Desktop -> Volumes

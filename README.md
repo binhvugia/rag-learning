@@ -229,16 +229,26 @@ Mỗi bản ghi trong Chroma lưu những gì và từng trường dùng để l
 
 Mọi script chạy được trong Docker, không cần cài Python hay venv. Cần [Docker Desktop](https://www.docker.com/products/docker-desktop/) và Ollama đang chạy trên máy (container gọi tới Ollama qua `host.docker.internal:11434`).
 
-**Khởi động** (lần đầu mất vài phút để build image):
+**Lần đầu** (build image mất vài phút, rồi chép index `chroma_db/` có sẵn trong repo vào Docker volume):
 
 ```bash
-docker compose up -d --build
+docker compose build
+docker compose run --rm seed
+docker compose up -d
 ```
+
+**Những lần sau:** `docker compose up -d`
 
 | Địa chỉ | Là gì |
 |---|---|
-| http://localhost:8501 | Trang xem chunk: lọc theo file và trang, tìm theo từ khoá, tìm theo nghĩa (giống `query.py`), bấm vào một chunk để xem metadata, vector, chunk liền trước/sau và phần overlap |
-| http://localhost:8000/api/v2/heartbeat | Chroma server, chỉ service này mở thư mục `chroma_db/` |
+| http://localhost:8501/docs | **Tài liệu**: danh sách file trong `docs/` (số trang, dung lượng, số chunk trong index), và ô **thêm PDF mới**: file được lưu vào `docs/` và thêm thẳng vào index Mặc định, không phải build lại toàn bộ |
+| http://localhost:8501/ask | **Hỏi đáp trên web**: gõ câu hỏi, nhận câu trả lời kèm các đoạn nguồn (giống `query.py`, có ghi log vào `runs/`) |
+| http://localhost:8501/api/ask?q=... | **API JSON** cho chương trình khác gọi tới: `GET /api/ask?q=câu hỏi` hoặc `POST /api/ask` với body `{"question": "..."}`. Trả về câu trả lời, các nguồn (chunk_id, file, trang, score, nội dung), thời gian và thư mục log |
+| http://localhost:8501 | Trang **Tìm chunk**: chọn index (index chính hoặc 3 index thử nghiệm chunk 300/500/1000 của `evaluate.py`), lọc theo file và trang, tìm theo từ khoá, tìm theo nghĩa (giống `query.py`), bấm vào một chunk để xem metadata, vector, chunk liền trước/sau và phần overlap |
+| http://localhost:8501/compare | So sánh cách các index cắt **cùng một trang** tài liệu: mỗi index ra bao nhiêu chunk, dài bao nhiêu, cắt ở đâu, overlap nằm đâu |
+| http://localhost:8501/usage | **Chunk đã được dùng**, đọc từ log trong `runs/`: danh sách các lần chạy, mỗi tài liệu và mỗi chunk được lấy ra bao nhiêu lần, cho câu hỏi nào. Bấm vào một lần chạy để xem từng câu hỏi, các chunk được lấy kèm score, và câu trả lời |
+| http://localhost:8501/reload | Đọc lại các index sau khi chạy `embed_store.py` hoặc `evaluate.py` |
+| http://localhost:8000/api/v2/heartbeat | Chroma server, chỉ service này mở index |
 
 **Chạy script:** `docker compose run app python <file>.py ...`
 
@@ -253,9 +263,18 @@ docker compose run app python evaluate.py --prompt-version v2
 docker compose run app python run_experiments.py
 ```
 
-Container `app` dùng thẳng thư mục project (`.:/app`), nên sửa code không cần build lại, và mọi kết quả (`runs/`, `results_*.csv`, `chroma_db/`, README) nằm ngay trên máy. Chỉ cần `--build` lại khi đổi `requirements.txt`.
+Container `app` dùng thẳng thư mục project (`.:/app`), nên sửa code không cần build lại, và các kết quả (`runs/`, `results_*.csv`, README) nằm ngay trên máy. Riêng index nằm trong Docker volume (xem bên dưới). Chỉ cần `--build` lại khi đổi `requirements.txt`.
 
-Trong Docker, mọi script đọc và ghi index chính qua Chroma server (`CHROMA_HOST=chroma`), không mở thẳng `chroma_db/`, vì hai chương trình cùng mở một thư mục Chroma có thể làm hỏng dữ liệu. Chạy trên Windows (không Docker) thì `chroma_host` trong `config.yaml` để trống và các script mở thẳng thư mục như cũ. `evaluate.py` luôn dùng `eval_db/` riêng.
+**Index nằm trong Docker, không nằm trên máy.** Chroma server lưu index trong Docker volume `rag-chroma-data` (xem trong Docker Desktop → Volumes), và mọi script trong Docker đọc/ghi index qua server (`CHROMA_HOST=chroma`). Thư mục `chroma_db/` trên máy chỉ còn là bản để đưa lên GitHub, Docker không đọc hay ghi vào nó:
+
+| Lệnh | Tác dụng |
+|---|---|
+| `docker compose run --rm seed` | Chép `chroma_db/` (bản trong repo) vào volume. Làm một lần lúc đầu, hoặc khi muốn quay về bản trong repo |
+| `docker compose run --rm export` | Chép index trong volume ra `chroma_db/`, ví dụ sau khi chạy `embed_store.py` trong Docker và muốn commit lên GitHub |
+
+Trước `seed` và `export`, chạy `docker compose down` để Chroma server không ghi dở. **Không dùng `docker compose down -v`**: `-v` xoá luôn volume, mất index trong Docker (tạo lại bằng `seed` hoặc `embed_store.py`).
+
+Chạy trên Windows (không Docker) thì `chroma_host` trong `config.yaml` để trống và các script mở thẳng thư mục `chroma_db/` như cũ. `evaluate.py` luôn dùng `eval_db/` riêng.
 
 **Xem log:**
 
