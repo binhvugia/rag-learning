@@ -28,7 +28,8 @@ ollama_url: http://localhost:11434
 
 # --- OCR: đọc chữ từ ảnh và PDF scan (xem ocr.py) ---
 ocr:
-  enabled: true
+  enabled: false
+
   engine: ollama               # "ollama": vision model, đọc tốt chữ viết tay và tiếng Việt
                                # "tesseract": OCR cổ điển, nhanh, tốt với chữ in rõ
   vision_model: qwen2.5vl:7b   # "qwen2.5vl:3b" nếu máy yếu
