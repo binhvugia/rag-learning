@@ -22,18 +22,20 @@ Lưu ý: `get()` mặc định **không** trả về embedding (vì nặng). Ph�
 
 ## Bản ghi mẫu
 
-Đọc từ index `cs500-ov50-bge-m3` (chunk 500 / overlap 50, model bge-m3) trong `eval_db/`, dựng ngày 2026-12-04. Index này dựng trước khi đổi định dạng id, nên id cũ là `aquapure_x200_user_manual-p1-c0`. Sau khi chạy lại `ingest.py` + `embed_store.py`, id mới là `aquapure_x200_user_manual_p1_c0`, các trường khác giữ nguyên.
+Đọc từ index chính `chroma_db/` (có sẵn trong repo): collection `pdf_chunks`, 974 bản ghi, dựng từ 14 PDF với chunk 500 / overlap 50 và model `bge-m3`. Chạy `python inspect_chunk.py northwind_employee_handbook_p1_c0` sẽ thấy đúng bản ghi này.
 
 ```text
-id        : aquapure_x200_user_manual_p1_c0
-document  : "Sample document for RAG testing. AquaPure X200 is a fictional product. Page 1
-             AquaPure X200 Water Purifier - User Manual 1. Safety Information Read all
-             instructions before using the AquaPure X200. Connect the purifier only to a cold
-             water supply between 5 and 38 degrees Celsius. ... a pre-ins"      (500 ký tự)
-metadata  : {"source": "aquapure_x200_user_manual.pdf", "page": 1, "chunk": 0, "ocr": false}
-embedding : 1024 số thực, 6 số đầu = [-0.0489, 0.0078, -0.064, 0.0155, -0.025, -0.0704]
+id        : northwind_employee_handbook_p1_c0
+document  : "Sample document for RAG testing. Northwind Coffee Co. is a fictional company. Page 1
+             Northwind Coffee Co. - Employee Handbook 1. Welcome Northwind Coffee Co. was founded
+             in 2014 in Chiang Mai and today operates 28 cafes and one roasting facility. ..."
+             (500 ký tự)
+metadata  : {"source": "northwind_employee_handbook.pdf", "page": 1, "chunk": 0, "ocr": false}
+embedding : 1024 số thực, 6 số đầu = [-0.0352, -0.0306, -0.0344, -0.0101, -0.0311, -0.0337]
             độ dài (L2 norm) = 1.0000
 ```
+
+Cả 974 id trong index đều theo đúng dạng `<tên file>_p<trang>_c<số thứ tự>` và không trùng nhau.
 
 ## Từng trường lưu gì và dùng để làm gì
 
@@ -51,11 +53,11 @@ embedding : 1024 số thực, 6 số đầu = [-0.0489, 0.0078, -0.064, 0.0155, 
 
 ## Metadata của cả collection (không phải từng chunk)
 
-`embed_store.py` lưu cấu hình đã dùng để dựng index vào metadata của collection:
+`embed_store.py` lưu cấu hình đã dùng để dựng index vào metadata của collection. Giá trị thật của `chroma_db/`:
 
 ```text
 {"hnsw:space": "cosine", "embedding_model": "bge-m3", "chunk_size": 500, "overlap": 50,
- "docs": "<hash các file trong docs/>", "built_at": "..."}
+ "docs": "42ac3fbe...5134e40", "built_at": "2026-12-07T10:27:52"}
 ```
 
 - `hnsw:space: cosine`: dùng khoảng cách cosine (mặc định của Chroma là L2).
