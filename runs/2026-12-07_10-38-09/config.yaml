@@ -1,0 +1,41 @@
+chunk_size: 500
+overlap: 50
+top_k: 4
+embedding_model: bge-m3
+llm_model: qwen2.5:7b
+temperature: 0
+prompt_version: v1
+docs_dir: docs
+chunks_file: chunks.jsonl
+chroma_dir: chroma_db
+collection: pdf_chunks
+prompts_dir: prompts
+runs_dir: runs
+ollama_url: http://localhost:11434
+ocr:
+  enabled: false
+  engine: ollama
+  vision_model: qwen2.5vl:7b
+  tesseract_lang: vie+eng
+  min_chars: 20
+  cache_dir: ocr_cache
+  image_exts:
+  - .png
+  - .jpg
+  - .jpeg
+  - .webp
+  - .bmp
+  - .tif
+  - .tiff
+run:
+  kind: query
+  started_at: '2026-12-07T10:38:09'
+  command: 'query.py -vHow many weeks of FMLA leave can an employee take? '
+  index:
+    collection: pdf_chunks
+    chunks: 974
+    overlap: 50
+    embedding_model: bge-m3
+    built_at: '2026-12-07T10:27:52'
+    hnsw:space: cosine
+    chunk_size: 500

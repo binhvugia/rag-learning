@@ -15,7 +15,7 @@ llm_model: qwen2.5:7b          # "qwen2.5:3b" hoặc "llama3.2:3b" nếu máy y�
 temperature: 0                 # 0 = luôn chọn token xác suất cao nhất, chạy lại cho cùng kết quả
 
 # --- Prompt ---
-prompt_version: v1             # đọc system prompt từ prompts/prompt_v1.txt. Sửa prompt -> tạo file prompt_v2.txt mới, đừng sửa v1
+prompt_version: v2             # đọc system prompt từ prompts/prompt_v1.txt. Sửa prompt -> tạo file prompt_v2.txt mới, đừng sửa v1
 
 # --- Đường dẫn ---
 docs_dir: docs                 # thư mục PDF / ảnh
