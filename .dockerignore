@@ -1,0 +1,11 @@
+venv/
+.git/
+__pycache__/
+docs/
+chroma_db/
+eval_db/
+ocr_cache/
+runs/
+ghi-chu-ca-nhan/
+results_*.csv
+chunks.jsonl

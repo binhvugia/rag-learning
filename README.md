@@ -16,7 +16,7 @@ Bạn đặt câu hỏi bằng tiếng Việt hoặc tiếng Anh về một bộ
 3. [Cách hoạt động](#cách-hoạt-động)
 4. [Kết quả đánh giá](#kết-quả-đánh-giá)
 5. [Cấu trúc thư mục](#cấu-trúc-thư-mục)
-6. [Hướng dẫn chi tiết](#hướng-dẫn-chi-tiết): cấu hình, log, chunk_id, OCR
+6. [Hướng dẫn chi tiết](#hướng-dẫn-chi-tiết): cấu hình, log, chunk_id, Docker, OCR
 7. [Bộ tài liệu](#bộ-tài-liệu)
 8. [Giới hạn và hướng phát triển](#giới-hạn-và-hướng-phát-triển)
 
@@ -129,7 +129,7 @@ Câu sai được xếp vào một trong hai loại lỗi:
 
 ### Kết quả
 
-> Bảng dưới đây đo trên phiên bản đầu, khi bộ tài liệu mới có **3 tài liệu**. Bộ tài liệu hiện có 14 tài liệu và cần chạy lại `python run_experiments.py`. Khi có nhiều tài liệu hơn, đoạn của tài liệu khác có thể chen vào top-k, nên điểm truy xuất có thể giảm.
+> Đo ngày 2026-12-07 trên **14 tài liệu**, prompt v2, `qwen2.5:7b`, temperature 0, bằng `python run_experiments.py`. Log đầy đủ của từng dòng (theo thứ tự trong bảng): `runs/2026-12-07_11-31-51`, `11-43-28`, `11-54-39`, `12-00-57`, `12-04-12`.
 
 | chunk_size / overlap | top_k | Truy xuất đúng (/8) | Trả lời đúng (/10) | Ghi chú |
 |---|---|---|---|---|
@@ -141,15 +141,12 @@ Câu sai được xếp vào một trong hai loại lỗi:
 
 **Nhận xét:**
 
-- **Chunk lớn hoặc top-k lớn cho kết quả tốt nhất (10/10).** Với 1000 / 100 hoặc top-k = 8, câu 6 (cần ghép thông tin ở trang 1 và trang 2) đều đúng, vì mỗi chunk chứa trọn một mục hoặc model được xem nhiều đoạn hơn. Đổi lại, prompt dài hơn, chạy chậm hơn và có thêm đoạn không liên quan: với top-k = 8, câu 2, 3, 5 kéo cả đoạn của tài liệu khác vào.
-- **top-k = 2 gây lỗi truy xuất ở cả hai câu multi của Northwind (câu 6, 7).** Hai đoạn lấy về chỉ thuộc một trong hai trang cần thiết, nên model trả lời "không biết". Đây là phản ứng đúng khi thiếu thông tin, nhưng vẫn mất điểm. Câu multi 8 vẫn đúng vì hai đoạn cần thiết đứng đầu danh sách.
-- **Câu 6 là câu khó nhất.** Ở 500 / 50 và 300 / 30, top-4 đã có cả trang 1 và trang 2 nhưng model vẫn trả lời "I don't know", nên bị tính là lỗi sinh. Có ba nguyên nhân có thể:
-  1. `evaluate.py` chấm truy xuất theo trang chứ không theo chunk. Lấy đúng trang chưa chắc đã lấy đúng chunk chứa đáp án, nên điểm truy xuất 8/8 có thể hơi lạc quan.
-  2. Với chunk 300, câu "2 times the normal rate on public | holidays" bị cắt đôi giữa hai chunk, làm model khó khớp với câu hỏi.
-  3. Model 7B cùng prompt chặt có xu hướng từ chối cả câu khi thiếu một ý, thay vì trả lời phần đã biết.
-- **Câu không có trong tài liệu (9, 10):** mọi cấu hình đều trả lời "không biết", nên prompt chống bịa hoạt động tốt.
-- **Câu tiếng Việt (3):** đúng ở mọi cấu hình, cho thấy bge-m3 xử lý tốt câu hỏi tiếng Việt trên tài liệu tiếng Anh.
-- **Lưu ý:** bộ test chỉ có 10 câu và 3 tài liệu ngắn, nên chênh lệch 1 câu chưa đủ để kết luận chắc chắn. Với bộ tài liệu này, 1000 / 100 + top-k 4 hoặc 500 / 50 + top-k 8 cho kết quả tốt nhất; với tài liệu dài hơn cần thử lại.
+- **Điểm giống hệt phiên bản 3 tài liệu ở cả 5 cấu hình, nhưng đó là do bộ test, không phải do hệ thống chịu được dữ liệu lớn.** Cả 10 câu test đều hỏi về 3 tài liệu giả lập có tên riêng rất đặc trưng (Northwind, AquaPure), nên đoạn của 11 tài liệu mới ít khi chen vào: với top_k 4, chỉ 1–5 trên 40 đoạn lấy về thuộc tài liệu mới. Với top_k 8, con số này tăng lên 20/80 (25%); ví dụ câu 7 kéo cả đoạn của tài liệu FMLA và OSHA tiếng Việt vào context. Bộ test hiện tại **chưa đo được** 11 tài liệu mới.
+- **Câu 6: chấm truy xuất theo trang đã che một lỗi truy xuất, và `chunk_id` giúp nhìn ra.** Đáp án nằm ở 2 đoạn: `northwind_employee_handbook_p1_c1` ("2 times the normal rate on public holidays") và `..._p2_c2` ("Training courses 15,000 THB per year"). Ở 500/50 top_k 4, 4 đoạn lấy về là `p1_c0`, `p3_c0`, `p2_c0`, `p1_c1`: có trang 2 nên `evaluate.py` chấm "truy xuất đúng, lỗi sinh", nhưng thực ra **thiếu đoạn `p2_c2` chứa một nửa đáp án**. Khi chunk 1000 (cả mục nằm trong một đoạn) hoặc top_k 8 (lấy được `p2_c2`), câu 6 đúng. Điều này xác nhận nguyên nhân đã nghi ngờ ở phiên bản đầu. Ngoài ra model vẫn trả lời "I don't know" cho cả câu thay vì trả lời phần đã biết (2 times), dù prompt v2 yêu cầu trả lời một phần: model 7B chưa làm theo quy tắc này.
+- **top_k 2** gây lỗi truy xuất ở câu 6 và 7 như trước: 2 đoạn lấy về không có `p2_c2`.
+- **Prompt v2 hết lỗi chèn tiếng Trung (0/50 câu trả lời), nhưng sinh ra lỗi mới: trả lời sai ngôn ngữ.** Câu hỏi tiếng Anh bị trả lời bằng tiếng Việt ở 4/9 câu tiếng Anh với 500/50 top_k 4 và 1000/100, 3 câu với top_k 8, 2 câu với top_k 2, 1 câu với 300/30; có câu trộn cả hai ("Northwind contribuất 3% của lương..."). `evaluate.py` chỉ tìm từ khoá nên vẫn chấm đúng, vì vậy điểm 9–10/10 đang **lạc quan**. Nguyên nhân nghi ngờ: câu mẫu tiếng Việt trong quy tắc 4 của `prompt_v2.txt`.
+- **Tốc độ:** trung bình 19 giây/câu với top_k 2, 29 giây với top_k 4, 43 giây với top_k 8; chunk 1000 mất 38 giây. Context càng dài, model càng chậm.
+- **Kết luận:** với bộ test hiện tại, 1000/100 + top_k 4 và 500/50 + top_k 8 cùng đạt 10/10. 1000/100 nhanh hơn (38 so với 43 giây) và ít đoạn của tài liệu khác chen vào hơn (5/40 so với 20/80). Bước tiếp theo: (1) thêm câu hỏi test cho 11 tài liệu mới, (2) chấm truy xuất theo `chunk_id` thay vì theo trang, (3) thêm kiểm tra ngôn ngữ vào phần chấm tự động và sửa lỗi ngôn ngữ (prompt v3, hoặc thêm lời nhắc ngôn ngữ ngay cạnh câu hỏi).
 
 Chi tiết từng câu (câu trả lời, đoạn tìm được, điểm) nằm trong các file `results_*.csv`.
 
@@ -180,6 +177,8 @@ Nguyên nhân: model `qwen2.5:7b` phải xử lý 3 ngôn ngữ cùng lúc (prom
 | `evaluate.py` | Chạy bộ câu hỏi test, tự chấm truy xuất và câu trả lời, xuất file CSV |
 | `run_experiments.py` | Chạy `evaluate.py` với 5 bộ tham số và tự điền bảng kết quả trong README |
 | `inspect_chunk.py` | Mở một bản ghi trong Chroma và in mọi trường |
+| `chunk_viewer.py` | Trang web xem và review các chunk (lọc, tìm kiếm, xem overlap) |
+| `Dockerfile`, `docker-compose.yml` | Chạy toàn bộ project bằng Docker: Chroma server (cổng 8000), trang xem chunk (cổng 8501) và mọi script |
 | `download_docs.py` | Tải các PDF công khai trong `docs_sources.yaml` về `docs/` |
 | `docs_sources.yaml` | Danh sách tài liệu: link, ngôn ngữ, giấy phép |
 | `questions.json` | 10 câu hỏi test kèm đáp án và nguồn mong đợi |
@@ -225,6 +224,46 @@ Mỗi lần chạy `query.py` (cả phiên hỏi liên tục) hoặc `evaluate.p
 Mỗi đoạn có một id cố định dạng `<tên file>_p<trang>_c<số thứ tự trong trang>`, ví dụ `northwind_employee_handbook_p2_c3` là đoạn thứ 4 (đếm từ 0) của trang 2 trong file `northwind_employee_handbook.pdf`. Chạy lại `ingest.py` với cùng file và cùng `chunk_size` / `overlap` thì luôn ra cùng id, nên so sánh được log giữa các lần chạy. Nếu hai file trùng tên khi bỏ đuôi (`a.pdf` và `a.png`), `ingest.py` dừng lại và báo đổi tên.
 
 Mỗi bản ghi trong Chroma lưu những gì và từng trường dùng để làm gì: [notes/ban-ghi-chroma.md](notes/ban-ghi-chroma.md)
+
+### Chạy bằng Docker
+
+Mọi script chạy được trong Docker, không cần cài Python hay venv. Cần [Docker Desktop](https://www.docker.com/products/docker-desktop/) và Ollama đang chạy trên máy (container gọi tới Ollama qua `host.docker.internal:11434`).
+
+**Khởi động** (lần đầu mất vài phút để build image):
+
+```bash
+docker compose up -d --build
+```
+
+| Địa chỉ | Là gì |
+|---|---|
+| http://localhost:8501 | Trang xem chunk: lọc theo file và trang, tìm theo từ khoá, tìm theo nghĩa (giống `query.py`), bấm vào một chunk để xem metadata, vector, chunk liền trước/sau và phần overlap |
+| http://localhost:8000/api/v2/heartbeat | Chroma server, chỉ service này mở thư mục `chroma_db/` |
+
+**Chạy script:** `docker compose run app python <file>.py ...`
+
+```bash
+docker compose run app python download_docs.py
+docker compose run app python ingest.py
+docker compose run app python embed_store.py
+docker compose run app python query.py "How many weeks of FMLA leave can an employee take?"
+docker compose run app python query.py                  # hỏi liên tục
+docker compose run app python inspect_chunk.py northwind_employee_handbook_p1_c0
+docker compose run app python evaluate.py --prompt-version v2
+docker compose run app python run_experiments.py
+```
+
+Container `app` dùng thẳng thư mục project (`.:/app`), nên sửa code không cần build lại, và mọi kết quả (`runs/`, `results_*.csv`, `chroma_db/`, README) nằm ngay trên máy. Chỉ cần `--build` lại khi đổi `requirements.txt`.
+
+Trong Docker, mọi script đọc và ghi index chính qua Chroma server (`CHROMA_HOST=chroma`), không mở thẳng `chroma_db/`, vì hai chương trình cùng mở một thư mục Chroma có thể làm hỏng dữ liệu. Chạy trên Windows (không Docker) thì `chroma_host` trong `config.yaml` để trống và các script mở thẳng thư mục như cũ. `evaluate.py` luôn dùng `eval_db/` riêng.
+
+**Xem log:**
+
+- **Docker Desktop → Containers → `rag-learning-ocr`**: bấm vào từng container (`chroma-1`, `viewer-1`, `app-run-...`) → tab **Logs**. Mỗi lần `docker compose run` tạo một container `app-run-...` riêng và giữ lại sau khi chạy xong, nên xem lại được log của từng lần chạy. Dọn bằng `docker container prune`.
+- Dòng lệnh: `docker compose logs -f chroma viewer`.
+- Docker giữ tối đa 3 file × 10 MB log cho mỗi container. Log chi tiết của từng câu hỏi (config, đoạn truy xuất, câu trả lời) vẫn nằm trong `runs/` như khi chạy không Docker.
+
+**Tắt:** `docker compose down`
 
 ### Đọc dữ liệu từ ảnh (OCR)
 

@@ -1,0 +1,54 @@
+# Chạy toàn bộ project bằng Docker. Xem mục "Chạy bằng Docker" trong README.
+#
+#   docker compose up -d                               Chroma server (cổng 8000) + trang xem chunk (cổng 8501)
+#   docker compose run app python ingest.py            chạy một script bất kỳ, ví dụ ingest / embed_store / query
+#   docker compose logs -f                             xem log (hoặc Docker Desktop -> Containers -> Logs)
+#   docker compose down                                tắt
+#
+# Ollama vẫn chạy trên Windows; các container gọi tới nó qua host.docker.internal.
+
+x-logging: &logging                  # Docker giữ log của mỗi container, tối đa 3 file x 10 MB
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-app: &app                          # cấu hình chung cho các container chạy code Python của project
+  build: .
+  image: rag-learning
+  volumes:
+    - .:/app                         # dùng thẳng thư mục project: sửa code không cần build lại,
+                                     # kết quả (runs/, results_*.csv, chroma_db/...) nằm ngay trên Windows
+  environment:
+    CHROMA_HOST: chroma              # mọi script đọc/ghi index qua Chroma server, không mở thẳng chroma_db/
+    CHROMA_PORT: "8000"
+    OLLAMA_URL: http://host.docker.internal:11434
+    PYTHONUNBUFFERED: "1"            # in log ngay lập tức để Docker Desktop thấy được
+    PYTHONIOENCODING: utf-8
+    HOST: 0.0.0.0
+    PORT: "8501"
+  depends_on:
+    - chroma
+  logging: *logging
+
+services:
+  chroma:                            # Chroma server, chỉ service này mở thư mục chroma_db/
+    image: rag-learning
+    build: .
+    command: ["chroma", "run", "--path", "/data", "--host", "0.0.0.0", "--port", "8000"]
+    volumes:
+      - ./chroma_db:/data
+    ports:
+      - "127.0.0.1:8000:8000"        # chỉ máy này truy cập được
+    logging: *logging
+
+  viewer:                            # trang xem chunk
+    <<: *app
+    command: ["python", "chunk_viewer.py"]
+    ports:
+      - "127.0.0.1:8501:8501"
+
+  app:                               # chạy script: docker compose run app python <file>.py ...
+    <<: *app
+    profiles: ["tools"]              # không tự chạy khi "docker compose up"
+    command: ["python", "query.py"]

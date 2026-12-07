@@ -5,6 +5,7 @@ Use another file with the environment variable RAG_CONFIG, e.g.  RAG_CONFIG=exp.
 """
 import copy
 import os
+import time
 from pathlib import Path
 
 try:
@@ -33,6 +34,12 @@ def load(path=CONFIG_FILE):
 
 RAW = load()
 
+# Environment variables win over config.yaml. docker-compose.yml uses them so the same
+# config.yaml works both on Windows and inside Docker.
+for _env, _key in [("OLLAMA_URL", "ollama_url"), ("CHROMA_HOST", "chroma_host"), ("CHROMA_PORT", "chroma_port")]:
+    if os.environ.get(_env):
+        RAW[_key] = os.environ[_env]
+
 
 def snapshot(**overrides):
     """Copy of the full config with command-line overrides applied (None = not overridden).
@@ -59,6 +66,8 @@ COLLECTION = RAW.get("collection", "pdf_chunks")
 PROMPTS_DIR = RAW.get("prompts_dir", "prompts")
 RUNS_DIR = RAW.get("runs_dir", "runs")
 OLLAMA_URL = RAW.get("ollama_url", "http://localhost:11434")
+CHROMA_HOST = RAW.get("chroma_host") or ""
+CHROMA_PORT = int(RAW.get("chroma_port") or 8000)
 
 # --- OCR (see ocr.py) ---
 _ocr = RAW.get("ocr") or {}
@@ -69,3 +78,19 @@ OCR_TESSERACT_LANG = _ocr.get("tesseract_lang", "vie+eng")
 OCR_MIN_CHARS = _ocr.get("min_chars", 20)
 OCR_CACHE_DIR = _ocr.get("cache_dir", "ocr_cache")
 IMAGE_EXTS = {e.lower() for e in _ocr.get("image_exts", [".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"])}
+
+
+def chroma_client():
+    """Chroma server if chroma_host is set (Docker), otherwise the chroma_dir folder (Windows).
+    Only one program may open the chroma_db/ folder at a time, so inside Docker every script
+    goes through the server instead of opening the folder itself."""
+    import chromadb
+    if not CHROMA_HOST:
+        return chromadb.PersistentClient(path=CHROMA_DIR)
+    for attempt in range(30):  # the server may still be starting
+        try:
+            return chromadb.HttpClient(host=CHROMA_HOST, port=CHROMA_PORT)
+        except Exception as e:
+            if attempt == 29:
+                raise SystemExit(f"Cannot reach the Chroma server at {CHROMA_HOST}:{CHROMA_PORT} ({e})")
+            time.sleep(2)

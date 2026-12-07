@@ -11,8 +11,6 @@ import sys
 import time
 from pathlib import Path
 
-import chromadb
-
 import config
 from llm import chat, embed
 from run_log import RunLog
@@ -29,7 +27,7 @@ def load_prompt(version=None):
 
 def open_index():
     """Open the main collection and check it was built with the settings in config.yaml."""
-    client = chromadb.PersistentClient(path=config.CHROMA_DIR)
+    client = config.chroma_client()
     try:
         col = client.get_collection(config.COLLECTION)
     except Exception:

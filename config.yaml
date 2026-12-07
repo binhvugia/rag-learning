@@ -26,6 +26,12 @@ prompts_dir: prompts
 runs_dir: runs                 # log mỗi lần chạy
 ollama_url: http://localhost:11434
 
+# --- Chroma server ---
+# Để trống: các script mở thẳng thư mục chroma_dir (chạy trên Windows).
+# Chạy bằng Docker: docker-compose.yml tự đặt CHROMA_HOST=chroma, mọi script đọc/ghi index qua server ở cổng 8000.
+chroma_host: ""
+chroma_port: 8000
+
 # --- OCR: đọc chữ từ ảnh và PDF scan (xem ocr.py) ---
 ocr:
   enabled: false

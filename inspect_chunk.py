@@ -5,6 +5,7 @@ Usage:
   python inspect_chunk.py northwind_employee_handbook_p1_c0 # one record by chunk_id
   python inspect_chunk.py --source aquapure_x200_user_manual.pdf --page 2   # filter by metadata
   python inspect_chunk.py --db eval_db --collection cs500-ov50-bge-m3       # an evaluate.py index
+  (inside Docker the main index is read through the Chroma server, see config.chroma_client)
 
 What each field is for: notes/ban-ghi-chroma.md
 """
@@ -21,11 +22,12 @@ def main():
     ap.add_argument("chunk_id", nargs="?", help="e.g. northwind_employee_handbook_p1_c0")
     ap.add_argument("--source", help="file name, e.g. northwind_employee_handbook.pdf")
     ap.add_argument("--page", type=int)
-    ap.add_argument("--db", default=config.CHROMA_DIR)
+    ap.add_argument("--db", default=None, help="folder of another index, e.g. eval_db")
     ap.add_argument("--collection", default=config.COLLECTION)
     args = ap.parse_args()
 
-    col = chromadb.PersistentClient(path=args.db).get_collection(args.collection)
+    client = chromadb.PersistentClient(path=args.db) if args.db else config.chroma_client()
+    col = client.get_collection(args.collection)
 
     where = {}
     if args.source:

@@ -1,0 +1,13 @@
+{
+  "chunk_size": 300,
+  "overlap": 30,
+  "top_k": 4,
+  "prompt_version": "v2",
+  "retrieval_ok": "8/8",
+  "answer_ok": "9/10",
+  "retrieval_errors": 0,
+  "generation_errors": 1,
+  "wrong_ids": [
+    6
+  ]
+}

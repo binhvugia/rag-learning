@@ -1,0 +1,41 @@
+chunk_size: 300
+overlap: 30
+top_k: 4
+embedding_model: bge-m3
+llm_model: qwen2.5:7b
+temperature: 0
+prompt_version: v2
+docs_dir: docs
+chunks_file: chunks.jsonl
+chroma_dir: chroma_db
+collection: pdf_chunks
+prompts_dir: prompts
+runs_dir: runs
+ollama_url: http://localhost:11434
+ocr:
+  enabled: false
+  engine: ollama
+  vision_model: qwen2.5vl:7b
+  tesseract_lang: vie+eng
+  min_chars: 20
+  cache_dir: ocr_cache
+  image_exts:
+  - .png
+  - .jpg
+  - .jpeg
+  - .webp
+  - .bmp
+  - .tif
+  - .tiff
+run:
+  kind: evaluate
+  started_at: '2026-12-07T11:43:28'
+  command: evaluate.py --chunk-size 300 --overlap 30 --top-k 4
+  index:
+    collection: cs300-ov30-bge-m3
+    chunks: 1553
+    format: chunk_id-v2
+    chunk_size: 300
+    overlap: 30
+    embedding_model: bge-m3
+    hnsw:space: cosine
