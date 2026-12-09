@@ -5,6 +5,9 @@ Usage:
   python evaluate.py --chunk-size 300 --overlap 30     # try smaller chunks
   python evaluate.py --top-k 2                         # try fewer retrieved chunks
   python evaluate.py --prompt-version v2               # try another prompt (prompts/prompt_v2.txt)
+  python evaluate.py --questions questions.json        # the old 10-question set
+
+Questions: eval/questions.jsonl (golden set, one JSON per line) by default; .json lists also work.
 
 For each question it records which chunks were retrieved, the model's answer, and decides:
   Retrieval OK? -> were the expected file/page(s) among the top-k chunks?
@@ -41,6 +44,22 @@ INDEX_FORMAT = "chunk_id-v2"  # bump when the id format or stored fields change 
 DONT_KNOW = ["don't know", "do not know", "not mentioned", "not provided", "no information",
              "does not contain", "doesn't contain", "not in the context", "not specified",
              "không biết", "không đề cập", "không có thông tin"]
+
+
+DEFAULT_QUESTIONS = "eval/questions.jsonl"
+
+
+def load_questions(path):
+    """Read a .jsonl (one question per line) or .json (a list) file; accept 'sources' or 'expected_sources'."""
+    text = Path(path).read_text(encoding="utf-8")
+    if path.endswith(".jsonl"):
+        questions = [json.loads(line) for line in text.splitlines() if line.strip()]
+    else:
+        questions = json.loads(text)
+    for q in questions:
+        q["expected_sources"] = q.get("sources", q.get("expected_sources", []))
+        q.setdefault("must_contain", [])
+    return questions
 
 
 def get_collection(size, overlap):
@@ -100,6 +119,7 @@ def main():
     ap.add_argument("--overlap", type=int, default=None, help=f"default from config.yaml: {config.CHUNK_OVERLAP}")
     ap.add_argument("--top-k", type=int, default=None, help=f"default from config.yaml: {config.TOP_K}")
     ap.add_argument("--prompt-version", default=None, help=f"default from config.yaml: {config.PROMPT_VERSION}")
+    ap.add_argument("--questions", default=DEFAULT_QUESTIONS, help=f"question file (default {DEFAULT_QUESTIONS})")
     args = ap.parse_args()
 
     settings = config.snapshot(chunk_size=args.chunk_size, overlap=args.overlap,
@@ -109,7 +129,8 @@ def main():
         raise SystemExit("--overlap must be smaller than --chunk-size")
     prompt = load_prompt(str(settings["prompt_version"]))
 
-    questions = json.loads(Path("questions.json").read_text(encoding="utf-8"))
+    questions = load_questions(args.questions)
+    print(f"Questions: {args.questions} ({len(questions)})")
     col = get_collection(size, overlap)
     index_info = {k: v for k, v in (col.metadata or {}).items() if k != "docs"}
     log = RunLog("evaluate", settings, prompt, {"collection": col.name, "chunks": col.count(), **index_info})
@@ -159,6 +180,7 @@ def main():
 
     retr = [r for r in rows if r["Retrieval OK"] != "-"]
     summary = {
+        "questions_file": args.questions, "questions": len(rows),
         "chunk_size": size, "overlap": overlap, "top_k": top_k, "prompt_version": settings["prompt_version"],
         "retrieval_ok": f"{sum(r['Retrieval OK'] == 'Yes' for r in retr)}/{len(retr)}",
         "answer_ok": f"{sum(r['Answer OK (auto)'] == 'Yes' for r in rows)}/{len(rows)}",
@@ -166,15 +188,20 @@ def main():
         "generation_errors": sum(r["Error type (auto)"] == "Generation" for r in rows),
         "wrong_ids": [r["ID"] for r in rows if r["Answer OK (auto)"] != "Yes"],
     }
+    summary["by_type"] = {
+        t: f"{sum(r['Answer OK (auto)'] == 'Yes' for r in rows if r['Type'] == t)}/{sum(r['Type'] == t for r in rows)}"
+        for t in dict.fromkeys(r["Type"] for r in rows)}
     log.write_json("summary.json", summary)
 
     print("\n================ SUMMARY ================")
     print(f"Settings      : chunk_size={size}, overlap={overlap}, top_k={top_k}, "
           f"prompt={settings['prompt_version']}, llm={settings['llm_model']}, temperature={settings['temperature']}")
+    print(f"Questions     : {args.questions} ({len(rows)})")
     print(f"Retrieval OK  : {summary['retrieval_ok']}")
     print(f"Answers OK    : {summary['answer_ok']}")
     print(f"Retrieval err : {summary['retrieval_errors']}")
     print(f"Generation err: {summary['generation_errors']}")
+    print(f"Answers by type: " + ", ".join(f"{t} {v}" for t, v in summary["by_type"].items()))
     print(f"Saved details : {out}  and  {log.dir}/")
     print("Note: the auto-check only looks for key words, so read each answer and correct the sheet if needed.")
 
