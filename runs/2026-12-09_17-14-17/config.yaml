@@ -1,0 +1,38 @@
+chunk_size: 500
+overlap: 50
+top_k: 4
+embedding_model: bge-m3
+llm_model: qwen2.5:7b
+temperature: 0
+prompt_version: v4
+docs_dir: docs
+chunks_file: chunks.jsonl
+chroma_dir: chroma_db
+collection: pdf_chunks
+prompts_dir: prompts
+runs_dir: runs
+ollama_url: http://localhost:11434
+chroma_host: ''
+chroma_port: 8000
+ocr:
+  enabled: false
+  engine: ollama
+  vision_model: qwen2.5vl:7b
+  tesseract_lang: vie+eng
+  min_chars: 20
+  cache_dir: ocr_cache
+  image_exts:
+  - .png
+  - .jpg
+  - .jpeg
+  - .webp
+  - .bmp
+  - .tif
+  - .tiff
+run:
+  kind: eval_retrieval
+  started_at: '2026-12-09T17:14:17'
+  command: eval_retrieval.py
+  index:
+    collection: cs500-ov50-bge-m3
+    chunks: 974

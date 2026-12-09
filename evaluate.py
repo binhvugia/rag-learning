@@ -6,6 +6,7 @@ Usage:
   python evaluate.py --top-k 2                         # try fewer retrieved chunks
   python evaluate.py --prompt-version v2               # try another prompt (prompts/prompt_v2.txt)
   python evaluate.py --questions questions.json        # the old 10-question set
+  python evaluate.py --ids 13 14 18                    # only some questions (quick re-check)
 
 Questions: eval/questions.jsonl (golden set, one JSON per line) by default; .json lists also work.
 
@@ -35,7 +36,7 @@ import chromadb
 import config
 from ingest import build_records, docs_fingerprint
 from llm import embed
-from query import generate, load_prompt, retrieve
+from query import generate, language_ok, load_prompt, retrieve
 from run_log import RunLog
 
 EVAL_DB = "eval_db"
@@ -94,16 +95,20 @@ def get_collection(size, overlap):
     return col
 
 
+def source_matches(e, hit):
+    """Does a retrieved chunk satisfy one expected source? A source may list "alt" places that hold
+    the same answer, e.g. {"file": "lewis2020_rag.pdf", "page": 3, "alt": [{"file": ..., "page": 2}]}."""
+    for place in [e] + e.get("alt", []):
+        if hit["source"] == place["file"] and (not place.get("page") or hit["page"] == place["page"]):
+            return True
+    return False
+
+
 def retrieval_ok(expected, hits):
     if not expected:
         return None  # nothing to retrieve for "not in docs" questions
-    found = {(h["source"], h["page"]) for h in hits}
-    files = {h["source"] for h in hits}
-    for e in expected:
-        hit = (e["file"], e["page"]) in found if e["page"] else e["file"] in files
-        if not hit:
-            return False
-    return True
+    # every expected source must be found (multi questions need all of them)
+    return all(any(source_matches(e, h) for h in hits) for e in expected)
 
 
 def answer_ok(q, answer):
@@ -119,6 +124,7 @@ def main():
     ap.add_argument("--overlap", type=int, default=None, help=f"default from config.yaml: {config.CHUNK_OVERLAP}")
     ap.add_argument("--top-k", type=int, default=None, help=f"default from config.yaml: {config.TOP_K}")
     ap.add_argument("--prompt-version", default=None, help=f"default from config.yaml: {config.PROMPT_VERSION}")
+    ap.add_argument("--ids", type=int, nargs="+", help="only run these question ids, e.g. --ids 13 14 18")
     ap.add_argument("--questions", default=DEFAULT_QUESTIONS, help=f"question file (default {DEFAULT_QUESTIONS})")
     args = ap.parse_args()
 
@@ -130,6 +136,10 @@ def main():
     prompt = load_prompt(str(settings["prompt_version"]))
 
     questions = load_questions(args.questions)
+    if args.ids:
+        questions = [q for q in questions if q["id"] in args.ids]
+        if not questions:
+            raise SystemExit(f"No question with id {args.ids} in {args.questions}")
     print(f"Questions: {args.questions} ({len(questions)})")
     col = get_collection(size, overlap)
     index_info = {k: v for k, v in (col.metadata or {}).items() if k != "docs"}
@@ -142,6 +152,7 @@ def main():
         hits = retrieve(col, q["question"], top_k)
         answer = generate(q["question"], hits, prompt)
         r_ok, a_ok = retrieval_ok(q["expected_sources"], hits), answer_ok(q, answer)
+        l_ok = language_ok(q["question"], answer)
 
         if a_ok:
             error = "OK"
@@ -152,10 +163,11 @@ def main():
 
         log.add(q["question"], hits, answer, seconds=time.perf_counter() - t0,
                 id=q["id"], type=q["type"], expected_answer=q["expected_answer"],
-                expected_sources=q["expected_sources"], retrieval_ok=r_ok, answer_ok=a_ok, error=error)
+                expected_sources=q["expected_sources"], retrieval_ok=r_ok, answer_ok=a_ok,
+                language_ok=l_ok, error=error)
 
         print(f"    retrieval: {'-' if r_ok is None else ('OK' if r_ok else 'MISS')} | "
-              f"answer: {'OK' if a_ok else 'WRONG'} | {error}")
+              f"answer: {'OK' if a_ok else 'WRONG'} | {error} | language: {'OK' if l_ok else 'WRONG'}")
         print(f"    {answer[:200]}")
         rows.append({
             "ID": q["id"], "Type": q["type"], "Question": q["question"],
@@ -165,12 +177,15 @@ def main():
             "Retrieval OK": "-" if r_ok is None else ("Yes" if r_ok else "No"),
             "Answer": answer,
             "Answer OK (auto)": "Yes" if a_ok else "No",
+            "Language OK (auto)": "Yes" if l_ok else "No",
             "Error type (auto)": error,
         })
 
     out = f"results_cs{size}_ov{overlap}_k{top_k}"
     if args.prompt_version:
         out += f"_{args.prompt_version}"
+    if args.ids:
+        out += "_ids" + "-".join(str(i) for i in args.ids)  # don't overwrite the full-set results
     out += ".csv"
     with open(out, "w", newline="", encoding="utf-8-sig") as f:  # utf-8-sig: Excel shows Vietnamese correctly
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
@@ -186,6 +201,8 @@ def main():
         "answer_ok": f"{sum(r['Answer OK (auto)'] == 'Yes' for r in rows)}/{len(rows)}",
         "retrieval_errors": sum(r["Error type (auto)"] == "Retrieval" for r in rows),
         "generation_errors": sum(r["Error type (auto)"] == "Generation" for r in rows),
+        "language_ok": f"{sum(r['Language OK (auto)'] == 'Yes' for r in rows)}/{len(rows)}",
+        "wrong_language_ids": [r["ID"] for r in rows if r["Language OK (auto)"] != "Yes"],
         "wrong_ids": [r["ID"] for r in rows if r["Answer OK (auto)"] != "Yes"],
     }
     summary["by_type"] = {
@@ -201,6 +218,7 @@ def main():
     print(f"Answers OK    : {summary['answer_ok']}")
     print(f"Retrieval err : {summary['retrieval_errors']}")
     print(f"Generation err: {summary['generation_errors']}")
+    print(f"Language OK   : {summary['language_ok']}  (wrong: {summary['wrong_language_ids'] or 'none'})")
     print(f"Answers by type: " + ", ".join(f"{t} {v}" for t, v in summary["by_type"].items()))
     print(f"Saved details : {out}  and  {log.dir}/")
     print("Note: the auto-check only looks for key words, so read each answer and correct the sheet if needed.")

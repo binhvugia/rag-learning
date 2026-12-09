@@ -7,6 +7,7 @@ Usage:
 
 Every session is logged to runs/<time>/ (config, prompt, question, retrieved chunks, answer).
 """
+import re
 import sys
 import time
 from pathlib import Path
@@ -71,11 +72,66 @@ def build_context(hits):
     return "\n\n".join(blocks)
 
 
-def generate(question, hits, prompt):
+VIETNAMESE = re.compile(r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]", re.I)
+CJK = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uff00-\uffef]")
+LANGUAGE_LINE = "Answer language:"  # a prompt that mentions this line gets the language guard (prompt v3+)
+VI_SECTION = "=== VIETNAMESE ==="   # prompt v4+: the part after this line is the Vietnamese system prompt
+
+
+def answer_language(question):
+    """Decided by code, not by the model: Vietnamese if the question has Vietnamese letters, else English."""
+    return "Vietnamese" if VIETNAMESE.search(question) else "English"
+
+
+def language_ok(question, answer):
+    """False if the answer has Chinese/Japanese/Korean characters or is not in the question's language."""
+    if CJK.search(answer):
+        return False
+    is_vi = bool(VIETNAMESE.search(answer))
+    return is_vi if answer_language(question) == "Vietnamese" else not is_vi
+
+
+def system_prompt(prompt, lang):
+    """v4+: one prompt file holds an English and a Vietnamese system prompt; pick the one for the answer language."""
+    if VI_SECTION not in prompt:
+        return prompt
+    english, vietnamese = prompt.split(VI_SECTION, 1)
+    return (vietnamese if lang == "Vietnamese" else english).strip()
+
+
+def translate(text, lang):
+    """Last resort: a separate, translation-only call to put the answer fully into the target language."""
     return chat([
-        {"role": "system", "content": prompt},
-        {"role": "user", "content": f"Context:\n{build_context(hits)}\n\nQuestion: {question}"},
+        {"role": "system", "content": f"You are a translator. Translate the user's text into {lang}. "
+                                      f"Keep citations like [1] and names like DPR or BLEU unchanged. "
+                                      f"Use only Latin letters. Output only the translation."},
+        {"role": "user", "content": text},
     ]).strip()
+
+
+def generate(question, hits, prompt):
+    user = f"Context:\n{build_context(hits)}\n\nQuestion: {question}"
+    guard = LANGUAGE_LINE in prompt
+    lang = answer_language(question)
+    if guard:
+        user += f"\n\n{LANGUAGE_LINE} {lang}"
+    messages = [{"role": "system", "content": system_prompt(prompt, lang)}, {"role": "user", "content": user}]
+    answer = chat(messages).strip()
+
+    if guard and not language_ok(question, answer):
+        # One retry: show the model its answer and ask for a rewrite in the right language only.
+        messages += [
+            {"role": "assistant", "content": answer},
+            {"role": "user", "content": f"Your answer is not fully in {lang} (it contains other languages or "
+                                        f"Chinese characters). Rewrite the same answer entirely in {lang}, "
+                                        f"keep the citations, add nothing else."},
+        ]
+        retry = chat(messages).strip()
+        if language_ok(question, retry) or not CJK.search(retry):
+            answer = retry
+        if VI_SECTION in prompt and CJK.search(answer):
+            answer = translate(answer, lang)  # v4+: never hand Chinese characters to the user
+    return answer
 
 
 def ask(collection, question, prompt, log, verbose=False):

@@ -1,0 +1,19 @@
+{
+  "questions_file": "eval/questions.jsonl",
+  "questions": 3,
+  "chunk_size": 500,
+  "overlap": 50,
+  "top_k": 4,
+  "prompt_version": "v3",
+  "retrieval_ok": "2/3",
+  "answer_ok": "3/3",
+  "retrieval_errors": 0,
+  "generation_errors": 0,
+  "language_ok": "3/3",
+  "wrong_language_ids": [],
+  "wrong_ids": [],
+  "by_type": {
+    "direct": "2/2",
+    "multi": "1/1"
+  }
+}
