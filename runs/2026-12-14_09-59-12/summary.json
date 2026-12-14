@@ -1,0 +1,47 @@
+{
+  "graded_run": "2026-12-14_09-53-56",
+  "graded_prompt_version": "v4",
+  "judge_model": "qwen2.5:7b",
+  "questions": 21,
+  "modes": {
+    "zero": {
+      "prompt": "judge_zero_shot",
+      "correct_rate": "18/21",
+      "faithful_rate": "19/21",
+      "judge_errors": [],
+      "retried_ids": [],
+      "agreement_correct": "17/21 = 81%",
+      "agreement_faithful": "20/21 = 95%",
+      "disagree_correct_ids": [
+        6,
+        7,
+        11,
+        21
+      ],
+      "disagree_faithful_ids": [
+        4
+      ],
+      "avg_seconds": 18.0
+    },
+    "few": {
+      "prompt": "judge_few_shot",
+      "correct_rate": "16/21",
+      "faithful_rate": "18/21",
+      "judge_errors": [],
+      "retried_ids": [],
+      "agreement_correct": "17/21 = 81%",
+      "agreement_faithful": "19/21 = 90%",
+      "disagree_correct_ids": [
+        6,
+        7,
+        11,
+        13
+      ],
+      "disagree_faithful_ids": [
+        7,
+        21
+      ],
+      "avg_seconds": 23.0
+    }
+  }
+}

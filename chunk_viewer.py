@@ -126,7 +126,8 @@ def usage(index, runs=None):
     """chunk_id -> list of times it was retrieved from `index`: (run, question no., question, rank, score)."""
     used = {}
     for r in runs if runs is not None else load_runs():
-        if r["index"] != index:
+        # eval_retrieval / judge logs re-use the chunks of an evaluate run: counting them again would double the usage
+        if r["index"] != index or r["kind"] in ("eval_retrieval", "judge"):
             continue
         for rec in r["records"]:
             for h in rec.get("retrieved", []):
@@ -391,7 +392,7 @@ def usage_view(q):
     run_rows = ""
     for r in runs:
         s, c = r["summary"], r["cfg"]
-        result = f"truy xuất {s['retrieval_ok']}, trả lời {s['answer_ok']}" if s else ""
+        result = run_summary_line(s).replace("<br>kết quả: ", "")
         run_rows += (f"<tr><td>{run_link(r['name'])}</td><td>{esc(r['kind'])}</td>"
                      f"<td>{index_tag(r['index'])}</td><td>{c.get('chunk_size', '?')}/{c.get('overlap', '?')}, "
                      f"top_k {c.get('top_k', '?')}, prompt {esc(c.get('prompt_version', '?'))}</td>"
@@ -424,6 +425,23 @@ def usage_view(q):
     return page("Chunk đã được dùng", body)
 
 
+def run_summary_line(s):
+    """One line of results for the header of a run page; each kind of run has its own summary keys."""
+    if not s:
+        return ""
+    parts = []
+    if "answer_ok" in s:
+        parts.append(f"truy xuất {s.get('retrieval_ok')}, trả lời {s.get('answer_ok')}, câu sai {s.get('wrong_ids')}")
+    if "mrr" in s:
+        k = s.get("top_k")
+        parts.append(f"hit@1 {s.get('hit@1')}, hit@{k} {s.get(f'hit@{k}')}, MRR {s.get('mrr')}, "
+                     f"precision@{k} {s.get(f'precision@{k}')}, câu trượt {s.get('missed_ids')}")
+    for mode, m in (s.get("modes") or {}).items():
+        parts.append(f"giám khảo {mode}-shot: correct {m.get('correct_rate')}, faithful {m.get('faithful_rate')}, "
+                     f"khớp chấm tay {m.get('agreement_correct')}")
+    return "<br>kết quả: " + "; ".join(parts) if parts else ""
+
+
 def run_view(name):
     run = next((r for r in load_runs() if r["name"] == name), None)
     if not run:
@@ -434,7 +452,7 @@ def run_view(name):
             f"<p class='meta'>{esc(run['kind'])} · lệnh: {esc(run['command'])}<br>index: {index_tag(run['index'])} · "
             f"chunk {c.get('chunk_size')}/{c.get('overlap')} · top_k {c.get('top_k')} · model {esc(c.get('llm_model'))} · "
             f"temperature {c.get('temperature')} · prompt {esc(c.get('prompt_version'))}"
-            + (f"<br>kết quả: truy xuất {s['retrieval_ok']}, trả lời {s['answer_ok']}, câu sai {s['wrong_ids']}" if s else "")
+            + run_summary_line(s)
             + "</p>")
     for rec in run["records"]:
         grade = ""
@@ -442,6 +460,13 @@ def run_view(name):
             grade = (f"<p class='meta'>Đáp án mong đợi: {esc(rec.get('expected_answer'))} · truy xuất: "
                      f"{ {True: 'đúng', False: 'SAI', None: '-'}[rec.get('retrieval_ok')] } · trả lời: "
                      f"{'đúng' if rec.get('answer_ok') else 'SAI'} · {esc(rec.get('error'))}</p>")
+        if "hit@k" in rec:
+            grade += (f"<p class='meta'>hit@1 {rec.get('hit@1'):.0f} · hit@k {rec.get('hit@k'):.0f} · "
+                      f"recall {rec.get('recall@k'):.2f} · RR {rec.get('rr'):.2f} · "
+                      f"precision {rec.get('precision@k'):.2f} · distance top-1 {rec.get('top1_distance')}</p>")
+        for mode, j in (rec.get("judge") or {}).items():
+            grade += (f"<p class='meta'>Giám khảo {esc(mode)}-shot: correct {j.get('correct')}, faithful {j.get('faithful')}"
+                      f" (chấm tay: {j.get('human_correct')}, {j.get('human_faithful')}) · {esc(j.get('reason') or j.get('judge_error'))}</p>")
         hits = "".join(f"<tr><td>{h.get('rank')}</td><td>{chunk_link(h['chunk_id'], run['index'])}</td>"
                        f"<td>{esc(h.get('source'))}, trang {h.get('page')}</td><td>{h.get('score')}</td>"
                        f"<td class='t'>{esc(h.get('text', '')[:300])}…</td></tr>" for h in rec.get("retrieved", []))
