@@ -29,13 +29,17 @@ def embed(texts, model=None):
     return data["embeddings"]
 
 
-def chat(messages, model=None, temperature=None):
-    data = _post("/api/chat", {
+def chat(messages, model=None, temperature=None, fmt=None):
+    """fmt: optional JSON schema (dict) or "json" -> Ollama constrains the output to that format."""
+    payload = {
         "model": model or config.CHAT_MODEL,
         "messages": messages,
         "stream": False,
         "options": {"temperature": config.TEMPERATURE if temperature is None else temperature},
-    })
+    }
+    if fmt is not None:
+        payload["format"] = fmt
+    data = _post("/api/chat", payload)
     return data["message"]["content"]
 
 

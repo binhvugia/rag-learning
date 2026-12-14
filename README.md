@@ -6,7 +6,7 @@ Bạn đặt câu hỏi bằng tiếng Việt hoặc tiếng Anh về một bộ
 - Chạy hoàn toàn **trên máy cá nhân**: model chạy bằng [Ollama](https://ollama.com), vector lưu trong [Chroma](https://www.trychroma.com). Không gửi dữ liệu ra ngoài.
 - Chạy được bằng **Docker** với **giao diện web**: hỏi đáp, API JSON, thêm tài liệu mới, xem và so sánh cách cắt chunk, thống kê chunk đã được dùng.
 - Mọi tham số nằm trong `config.yaml`, mỗi lần chạy đều ghi log vào `runs/`, mỗi chunk có `chunk_id` cố định.
-- Có bộ câu hỏi test để đo độ chính xác khi thay đổi tham số.
+- Có bộ câu hỏi kiểm thử (golden set, 21 câu) và một lệnh `python run_eval.py` đo cả phần tìm kiếm (hit@k, MRR...) lẫn phần trả lời (chấm từ khoá, kiểm tra ngôn ngữ, LLM-as-a-judge), xuất `results/report.md` và `results/results.csv`.
 - Đọc được PDF scan và ảnh chụp (OCR), mặc định đang tắt vì bộ tài liệu hiện tại không có trang scan.
 
 Đây là project học tập. Mọi tài liệu dùng trong project đều là tài liệu công khai, không có dữ liệu khách hàng.
@@ -17,7 +17,7 @@ Bạn đặt câu hỏi bằng tiếng Việt hoặc tiếng Anh về một bộ
 2. [Chạy thử nhanh](#chạy-thử-nhanh): bằng Docker (khuyên dùng) hoặc bằng Python
 3. [Giao diện web](#giao-diện-web)
 4. [Cách hoạt động](#cách-hoạt-động)
-5. [Kết quả đánh giá](#kết-quả-đánh-giá)
+5. [Kết quả đánh giá](#kết-quả-đánh-giá): baseline trên golden set 21 câu, so sánh tham số
 6. [Cấu trúc thư mục](#cấu-trúc-thư-mục)
 7. [Hướng dẫn chi tiết](#hướng-dẫn-chi-tiết): cấu hình, log, chunk_id, Docker, OCR
 8. [Bộ tài liệu](#bộ-tài-liệu)
@@ -108,7 +108,11 @@ python chunk_viewer.py                # giao diện web khi chạy không Docker
 python download_docs.py               # tải lại các PDF trong docs_sources.yaml
 python ingest.py                      # đọc PDF, cắt thành chunk (chạy lại khi đổi tài liệu hoặc chunk_size/overlap)
 python embed_store.py                 # tạo vector và lưu vào Chroma, khoảng 8 phút trên CPU
-python evaluate.py                    # chạy bộ câu hỏi test và chấm điểm
+python run_eval.py                    # đánh giá đầy đủ một lệnh: trả lời + truy xuất + LLM judge -> results/report.md, results/results.csv
+python run_eval.py --repeat 3         # chạy cùng cấu hình 3 lần để xem điểm có ổn định không
+python evaluate.py                    # chỉ hỏi bộ câu test và chấm bằng từ khoá + ngôn ngữ (--ids 6 19 để chạy vài câu)
+python eval_retrieval.py              # chỉ đo phần tìm kiếm: hit@1, hit@k, recall@k, MRR, precision@k, câu trượt
+python eval_generation.py             # LLM chấm câu trả lời (correct, faithful), so với điểm chấm tay
 python run_experiments.py             # chạy test với 5 bộ tham số, tự điền bảng kết quả bên dưới (khoảng 1 giờ)
 python check_progress.py              # xem tiến độ của evaluate.py / run_experiments.py đang chạy
 python inspect_chunk.py northwind_employee_handbook_p1_c0   # xem một bản ghi được lưu trong Chroma
@@ -163,6 +167,47 @@ Giải thích từng bước của luồng RAG: [notes/so-do-luong-rag.md](notes
 
 ## Kết quả đánh giá
 
+### Baseline tuần 2: golden set 21 câu
+
+Bộ câu hỏi kiểm thử `eval/questions.jsonl` (mỗi dòng một câu: câu hỏi, đáp án mong đợi, nguồn đúng gồm file + trang, loại câu, từ khoá chấm):
+
+- **direct** (12 câu): đáp án nằm ở một chỗ.
+- **multi** (6 câu): phải ghép từ 2 đoạn trở lên; câu 21 cần 2 tài liệu khác nhau (NIST và FTC).
+- **not_in_docs** (3 câu): tài liệu không có, hệ thống phải nói không biết.
+
+Một nguồn có thể ghi thêm các trang khác cũng chứa đáp án (`"alt"`), để không chấm trượt oan khi đáp án xuất hiện ở nhiều chỗ.
+
+**Cách chạy đánh giá:**
+
+```bash
+python run_eval.py --repeat 3      # khoảng 30–45 phút; kết quả trong results/report.md và results/results.csv
+```
+
+Mỗi lần lặp gồm 3 bước, cũng chạy riêng được:
+
+| Bước | Script | Đo gì |
+|---|---|---|
+| 1. Trả lời | `evaluate.py` | Hỏi 21 câu; chấm bằng từ khoá; kiểm tra câu trả lời đúng ngôn ngữ câu hỏi |
+| 2. Truy xuất | `eval_retrieval.py` | hit@1, hit@k, recall@k, MRR, precision@k, danh sách câu trượt, distance của đoạn top-1 |
+| 3. Giám khảo LLM | `eval_generation.py` | `correct` (so với đáp án), `faithful` (so với các đoạn đã lấy), tỉ lệ khớp với điểm chấm tay trong `eval/human_labels.csv` |
+
+Giám khảo trả về JSON `{"reason", "correct", "faithful"}`, lý do viết trước điểm. JSON được ép theo schema của Ollama, kiểm tra bằng pydantic, sai thì hỏi lại tối đa 2 lần, vẫn sai thì ghi `judge_error`. Có hai prompt để so sánh: `prompts/judge_zero_shot.txt` và `prompts/judge_few_shot.txt` (3 ví dụ tự đặt).
+
+**Điểm baseline** (chunk 500/50, top_k 4, bge-m3, qwen2.5:7b, temperature 0, prompt v4; log `runs/2026-12-10_10-46-45` và `runs/2026-12-09_17-14-17`):
+
+| Phần | Chỉ số | Giá trị |
+|---|---|---|
+| Truy xuất (18 câu có nguồn) | hit@1 · hit@4 · recall@4 · MRR · precision@4 | 0.611 · 0.944 · 0.944 · 0.769 · 0.444 |
+| Trả lời, chấm từ khoá | Đúng | 18/21 (direct 12/12, multi 3/6, not_in_docs 3/3) |
+| Trả lời, chấm tay | correct · faithful | 18/21 · 20/21 |
+| Ngôn ngữ | Trả lời đúng ngôn ngữ của câu hỏi | 21/21 |
+
+Câu sai: 6, 19, 21, đều là câu tổng hợp. Phân tích theo nguyên nhân (chunk cắt rời đáp án, k nhỏ, một tài liệu chiếm hết top-k, prompt) và 3 hướng cải thiện cho tuần 3: [notes/phan-tich-loi-baseline.md](notes/phan-tich-loi-baseline.md).
+
+Tăng `top_k` lên 8 (`eval_retrieval.py --top-k 8`): hit@8 = 1.0, recall@8 = 0.972 nhưng precision@8 giảm còn 0.361; câu 21 vẫn không lấy được đoạn FTC.
+
+### Tuần 1: bộ 10 câu, so sánh tham số
+
 Bộ test có 10 câu hỏi (`questions.json`), mỗi câu kèm đáp án và trang tài liệu chứa đáp án:
 
 - **direct** (5 câu): đáp án nằm trọn trong một đoạn. Có 1 câu hỏi bằng tiếng Việt.
@@ -200,7 +245,7 @@ Câu sai được xếp vào một trong hai loại lỗi:
 - **Tốc độ:** trung bình 19 giây/câu với top_k 2, 29 giây với top_k 4, 43 giây với top_k 8; chunk 1000 mất 38 giây. Context càng dài, model càng chậm.
 - **Kết luận:** với bộ test hiện tại, 1000/100 + top_k 4 và 500/50 + top_k 8 cùng đạt 10/10. 1000/100 nhanh hơn (38 so với 43 giây) và ít đoạn của tài liệu khác chen vào hơn (5/40 so với 20/80). Bước tiếp theo: (1) thêm câu hỏi test cho 11 tài liệu mới, (2) chấm truy xuất theo `chunk_id` thay vì theo trang, (3) thêm kiểm tra ngôn ngữ vào phần chấm tự động và sửa lỗi ngôn ngữ (prompt v3, hoặc thêm lời nhắc ngôn ngữ ngay cạnh câu hỏi).
 
-Chi tiết từng câu (câu trả lời, đoạn tìm được, điểm) nằm trong các file `results_*.csv`.
+Chi tiết từng câu (câu trả lời, đoạn tìm được, điểm) nằm trong các file `results/results_*.csv`.
 
 ### Phân tích lỗi từ log: prompt v1 và v2
 
@@ -219,7 +264,7 @@ Nguyên nhân: model `qwen2.5:7b` phải xử lý 3 ngôn ngữ cùng lúc (prom
 |---|---|
 | `config.yaml` | **Mọi tham số**: chunk_size, overlap, top_k, model embedding, model LLM, temperature, phiên bản prompt, đường dẫn, Chroma server, OCR |
 | `config.py` | Đọc và kiểm tra `config.yaml`, mở kết nối tới Chroma (`chroma_client()`) |
-| `prompts/` | System prompt (chỉ dẫn gửi cho LLM) theo phiên bản: `prompt_v1.txt`, `prompt_v2.txt` (đang dùng) |
+| `prompts/` | System prompt theo phiên bản: `prompt_v1.txt` đến `prompt_v4.txt` (đang dùng: v4, prompt riêng cho tiếng Anh và tiếng Việt); prompt của giám khảo `judge_zero_shot.txt`, `judge_few_shot.txt` |
 | `llm.py` | Gọi Ollama API (embedding và chat), chỉ dùng thư viện chuẩn của Python |
 | `ingest.py` | Đọc PDF và ảnh trong `docs/`, cắt chunk theo từng trang, gán `chunk_id` → `chunks.jsonl` |
 | `ocr.py` | Đọc chữ từ ảnh và trang PDF scan bằng vision model (Ollama) hoặc Tesseract, có cache |
@@ -227,18 +272,23 @@ Nguyên nhân: model `qwen2.5:7b` phải xử lý 3 ngôn ngữ cùng lúc (prom
 | `query.py` | Hỏi đáp: tìm top-k → ghép prompt → gọi LLM → in câu trả lời và nguồn |
 | `run_log.py` | Ghi log mỗi lần chạy ra `runs/<thời gian>/` |
 | `chunk_viewer.py` | Giao diện web: hỏi đáp, API, tài liệu, so sánh index, tìm chunk, chunk đã được dùng |
-| `evaluate.py` | Chạy bộ câu hỏi test, tự chấm truy xuất và câu trả lời, xuất file CSV |
+| `run_eval.py` | Đánh giá đầy đủ bằng một lệnh (gọi 3 script bên dưới), lặp lại nhiều lần, xuất `results/report.md` và `results/results.csv` |
+| `evaluate.py` | Hỏi bộ câu test, chấm câu trả lời bằng từ khoá và kiểm tra ngôn ngữ, xuất file CSV |
+| `eval_retrieval.py` | Đo phần tìm kiếm: hit@1, hit@k, recall@k, MRR, precision@k, câu trượt, distance top-1 |
+| `eval_generation.py` | LLM-as-a-judge: chấm `correct` và `faithful`, so với điểm chấm tay |
+| `eval/questions.jsonl` | Golden set 21 câu (đang dùng) |
+| `eval/human_labels.csv` | Điểm chấm tay 21 câu trả lời của baseline, dùng để kiểm tra giám khảo LLM |
 | `run_experiments.py` | Chạy `evaluate.py` với 5 bộ tham số và tự điền bảng kết quả trong README |
 | `check_progress.py` | Xem tiến độ của `evaluate.py` / `run_experiments.py` đang chạy |
 | `inspect_chunk.py` | Mở một bản ghi trong Chroma (`collection.get`) và in mọi trường |
 | `download_docs.py` | Tải các PDF công khai trong `docs_sources.yaml` về `docs/` |
 | `docs_sources.yaml` | Danh sách tài liệu: link, ngôn ngữ, chủ đề, giấy phép |
-| `questions.json` | 10 câu hỏi test kèm đáp án và nguồn mong đợi |
+| `questions.json` | Bộ 10 câu cũ của tuần 1 (`evaluate.py --questions questions.json`) |
 | `Dockerfile`, `docker-compose.yml`, `.dockerignore` | Chạy project bằng Docker: Chroma server, trang web, mọi script |
 | `docs/` | 14 PDF dùng làm dữ liệu |
 | `chroma_db/` | Index chính (974 chunk), để chạy ngay không cần embed và để `seed` vào Docker |
 | `notes/` | Sơ đồ luồng RAG và ghi chú về bản ghi Chroma |
-| `results_*.csv` | Kết quả `evaluate.py` với từng bộ tham số |
+| `results/` | Mọi bảng kết quả: `results_*.csv` của `evaluate.py`, `eval_retrieval.py` (`results_retrieval_*`), `eval_generation.py` (`results_judge_*`); `report.md` và `results.csv` của lần chạy `run_eval.py` gần nhất |
 | `runs/` | Log mỗi lần chạy `query.py`, `evaluate.py` và mỗi câu hỏi trên web |
 
 Các thư mục `eval_db/` (index thử nghiệm), `ocr_cache/` và file `chunks.jsonl` được tạo ra khi chạy, không có trên GitHub.
@@ -256,22 +306,22 @@ Mọi tham số ảnh hưởng tới kết quả nằm trong `config.yaml`, khô
 | `embedding_model` | `bge-m3` | Model biến chữ thành vector | `embed_store.py` (`query.py` dừng lại nếu index dùng model khác) |
 | `llm_model` | `qwen2.5:7b` | Model viết câu trả lời | không cần |
 | `temperature` | 0 | Độ ngẫu nhiên khi sinh chữ. 0 = chạy lại cho cùng kết quả | không cần |
-| `prompt_version` | `v2` | Dùng file `prompts/prompt_v2.txt` | không cần |
+| `prompt_version` | `v4` | Dùng file `prompts/prompt_v4.txt`. Từ v3, code tự xác định ngôn ngữ trả lời theo câu hỏi và hỏi lại nếu câu trả lời lẫn chữ Trung | không cần |
 
-Hiện có 2 phiên bản prompt. `prompt_v1.txt` là bản đầu tiên. `prompt_v2.txt` là bản đang dùng, sửa lỗi model chèn tiếng Trung và thêm câu "không biết" thừa (xem [Phân tích lỗi từ log](#phân-tích-lỗi-từ-log-prompt-v1-và-v2)). Muốn thử prompt mới thì tạo file `prompts/prompt_v3.txt`, giữ nguyên các bản cũ để so sánh, rồi chạy `python evaluate.py --prompt-version v3`.
+Hiện có 4 phiên bản prompt. `prompt_v1.txt` là bản đầu tiên. `prompt_v2.txt` sửa lỗi chèn tiếng Trung và câu "không biết" thừa (xem [Phân tích lỗi từ log](#phân-tích-lỗi-từ-log-prompt-v1-và-v2)), nhưng vẫn có lúc lẫn tiếng Trung ở câu hỏi về thuật ngữ AI. `prompt_v3.txt`: code ghi thêm dòng `Answer language: English/Vietnamese` cạnh câu hỏi và hỏi lại nếu câu trả lời có chữ Trung. `prompt_v4.txt` (đang dùng): thêm prompt riêng bằng tiếng Việt cho câu hỏi tiếng Việt, ví dụ mẫu, và một bước dịch cuối nếu vẫn còn chữ Trung. Muốn thử prompt mới thì tạo file `prompts/prompt_v5.txt`, giữ nguyên các bản cũ để so sánh, rồi chạy `python run_eval.py --prompt-version v5`.
 
 `evaluate.py` nhận `--chunk-size`, `--overlap`, `--top-k`, `--prompt-version` để ghi đè tạm thời. Muốn dùng hẳn một file cấu hình khác: `RAG_CONFIG=exp.yaml python evaluate.py` (PowerShell: `$env:RAG_CONFIG="exp.yaml"`).
 
 ### Log mỗi lần chạy: `runs/<thời gian>/`
 
-Mỗi lần chạy `query.py` (cả phiên hỏi liên tục), mỗi lần chạy `evaluate.py` và **mỗi câu hỏi trên trang web** tạo một thư mục, ví dụ `runs/2026-12-07_14-31-26/` (năm-tháng-ngày_giờ-phút-giây, giờ Việt Nam, để thư mục tự xếp theo thời gian). Trường `kind` trong `config.yaml` của log cho biết nguồn: `query`, `evaluate` hoặc `web`. Trang `/usage` hiển thị thời gian dạng `14:31:26 07/12/2026`.
+Mỗi lần chạy `query.py` (cả phiên hỏi liên tục), mỗi lần chạy `evaluate.py` và **mỗi câu hỏi trên trang web** tạo một thư mục, ví dụ `runs/2026-12-07_14-31-26/` (năm-tháng-ngày_giờ-phút-giây, giờ Việt Nam, để thư mục tự xếp theo thời gian). Trường `kind` trong `config.yaml` của log cho biết nguồn: `query`, `evaluate`, `web`, `eval_retrieval`, `judge` (giám khảo LLM) hoặc `run_eval`. Trang `/usage` hiển thị thời gian dạng `14:31:26 07/12/2026`.
 
 | File | Nội dung |
 |---|---|
 | `config.yaml` | Cấu hình thực tế đã dùng (kể cả tham số ghi đè từ dòng lệnh), lệnh đã chạy, thông tin index |
 | `prompt.txt` | System prompt đã gửi cho LLM |
 | `log.jsonl` | Mỗi câu hỏi một dòng JSON: câu hỏi, các đoạn tìm được (`chunk_id`, file, trang, `distance`, `score = 1 − distance`, nội dung), câu trả lời, thời gian. `evaluate.py` ghi thêm đáp án mong đợi và kết quả chấm |
-| `summary.json`, `results_*.csv` | Chỉ có ở `evaluate.py`: tổng kết và bảng kết quả |
+| `summary.json`, `results_*.csv` | Chỉ có ở các script đánh giá: tổng kết và bảng kết quả (`run_eval` có thêm `report.md`, `results.csv`); bản chính nằm trong `results/` |
 
 ### chunk_id
 
@@ -308,7 +358,7 @@ docker compose run app python evaluate.py --prompt-version v2
 docker compose run app python run_experiments.py
 ```
 
-Container `app` dùng thẳng thư mục project (`.:/app`), nên sửa code không cần build lại, và các kết quả (`runs/`, `results_*.csv`, README) nằm ngay trên máy. Riêng index nằm trong Docker volume (xem bên dưới). Chỉ cần `--build` lại khi đổi `requirements.txt`.
+Container `app` dùng thẳng thư mục project (`.:/app`), nên sửa code không cần build lại, và các kết quả (`runs/`, `results/`, README) nằm ngay trên máy. Riêng index nằm trong Docker volume (xem bên dưới). Chỉ cần `--build` lại khi đổi `requirements.txt`.
 
 **Index nằm trong Docker, không nằm trên máy.** Chroma server lưu index trong Docker volume `rag-chroma-data` (xem trong Docker Desktop → Volumes), và mọi script trong Docker đọc/ghi index qua server (`CHROMA_HOST=chroma`). Thư mục `chroma_db/` trên máy chỉ còn là bản để đưa lên GitHub, Docker không đọc hay ghi vào nó:
 

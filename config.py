@@ -65,6 +65,7 @@ CHROMA_DIR = RAW.get("chroma_dir", "chroma_db")
 COLLECTION = RAW.get("collection", "pdf_chunks")
 PROMPTS_DIR = RAW.get("prompts_dir", "prompts")
 RUNS_DIR = RAW.get("runs_dir", "runs")
+RESULTS_DIR = RAW.get("results_dir", "results")  # every results_*.csv, report.md, results.csv
 OLLAMA_URL = RAW.get("ollama_url", "http://localhost:11434")
 CHROMA_HOST = RAW.get("chroma_host") or ""
 CHROMA_PORT = int(RAW.get("chroma_port") or 8000)

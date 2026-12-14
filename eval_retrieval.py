@@ -20,7 +20,7 @@ Metrics (averaged over the questions that have sources):
 
 Also prints the missed questions with their chunks, and the top-1 distance of every question,
 answerable vs not_in_docs, to see if a distance threshold could detect "not in the documents".
-Everything is logged to runs/<time>/ (kind "eval_retrieval") + results_retrieval_*.csv.
+Everything is logged to runs/<time>/ (kind "eval_retrieval") + results/results_retrieval_*.csv.
 """
 import argparse
 import csv
@@ -148,12 +148,13 @@ def main():
     }
     log.write_json("summary.json", summary)
 
-    out = f"results_retrieval_cs{size}_ov{overlap}_k{top_k}.csv"
+    out = Path(config.RESULTS_DIR) / f"results_retrieval_cs{size}_ov{overlap}_k{top_k}.csv"
+    out.parent.mkdir(exist_ok=True)
     with open(out, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
         w.writeheader()
         w.writerows(rows)
-    shutil.copy(out, log.dir / out)
+    shutil.copy(out, log.dir / out.name)
 
     print("\n================ RETRIEVAL SUMMARY ================")
     print(f"Scored questions : {n} (skipped not_in_docs: {summary['skipped_not_in_docs']})")

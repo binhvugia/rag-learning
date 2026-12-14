@@ -17,7 +17,7 @@ For each question it records which chunks were retrieved, the model's answer, an
   Error type    -> Retrieval (wrong chunks found) or Generation (right chunks, wrong answer)
 
 Outputs:
-  results_cs<size>_ov<overlap>_k<k>.csv   summary table (opens in Excel)
+  results/results_cs<size>_ov<overlap>_k<k>.csv   summary table (opens in Excel)
   runs/<time>/                            full log: config, prompt, every retrieved chunk with
                                           chunk_id + score, answers, grading, summary.json
 Each chunk-size setting gets its own index in eval_db/, so your main chroma_db/ is untouched
@@ -186,12 +186,13 @@ def main():
         out += f"_{args.prompt_version}"
     if args.ids:
         out += "_ids" + "-".join(str(i) for i in args.ids)  # don't overwrite the full-set results
-    out += ".csv"
+    out = Path(config.RESULTS_DIR) / (out + ".csv")
+    out.parent.mkdir(exist_ok=True)
     with open(out, "w", newline="", encoding="utf-8-sig") as f:  # utf-8-sig: Excel shows Vietnamese correctly
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
         w.writeheader()
         w.writerows(rows)
-    shutil.copy(out, log.dir / out)
+    shutil.copy(out, log.dir / out.name)
 
     retr = [r for r in rows if r["Retrieval OK"] != "-"]
     summary = {

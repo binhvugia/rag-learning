@@ -24,6 +24,7 @@ chroma_dir: chroma_db          # nơi Chroma lưu index
 collection: pdf_chunks
 prompts_dir: prompts
 runs_dir: runs                 # log mỗi lần chạy
+results_dir: results           # bảng kết quả results_*.csv, report.md, results.csv
 ollama_url: http://localhost:11434
 
 # --- Chroma server ---

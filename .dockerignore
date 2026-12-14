@@ -7,5 +7,5 @@ eval_db/
 ocr_cache/
 runs/
 ghi-chu-ca-nhan/
-results_*.csv
+results/
 chunks.jsonl

@@ -1,7 +1,7 @@
 # Đo phần truy xuất (retrieval) – 09/12/2026
 
 Cài đặt: chunk_size 500, overlap 50, top_k 4, embedding bge-m3, index `eval_db/` (giống `evaluate.py`).
-Lệnh: `python eval_retrieval.py` → chi tiết từng câu trong `retrieval_cs500_ov50_k4.csv`.
+Lệnh: `python eval_retrieval.py` → chi tiết từng câu trong `results/retrieval_cs500_ov50_k4.csv`. (Số trong file này là bản cũ ngày 09/12, trước khi thêm câu 21 và trang thay thế; số mới: `results/results_retrieval_cs500_ov50_k4.csv`, README.)
 Bộ câu hỏi: `eval/questions.jsonl`, 17 câu có đáp án + 3 câu not_in_docs (9, 10, 20).
 
 ## 1. Điểm baseline (dán vào "Bảng điểm baseline", cột truy xuất)

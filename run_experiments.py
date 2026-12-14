@@ -2,13 +2,15 @@
 
 Usage:  python run_experiments.py
 Needs Ollama running (same as evaluate.py). Takes a while: each new chunk size builds its own index.
-Writes results_cs<size>_ov<overlap>_k<k>.csv for each setting and updates the table in README.md.
+Writes results/results_cs<size>_ov<overlap>_k<k>.csv for each setting and updates the table in README.md.
 """
 import csv
 import re
 import subprocess
 import sys
 from pathlib import Path
+
+import config
 
 # (chunk_size, overlap, top_k, note) - same order as the table in README.md
 SETTINGS = [
@@ -38,7 +40,7 @@ def main():
         print(f"\n######## chunk_size={size} overlap={overlap} top_k={k} ########")
         subprocess.run([sys.executable, "evaluate.py", "--chunk-size", str(size),
                         "--overlap", str(overlap), "--top-k", str(k)], check=True)
-        s = summarize(f"results_cs{size}_ov{overlap}_k{k}.csv")
+        s = summarize(Path(config.RESULTS_DIR) / f"results_cs{size}_ov{overlap}_k{k}.csv")
         detail = f"Lỗi truy xuất: {s['r_err']}, lỗi sinh: {s['g_err']}"
         if s["wrong"]:
             detail += f" (câu sai: {', '.join(s['wrong'])})"
