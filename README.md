@@ -59,7 +59,7 @@ ollama pull bge-m3          # model embedding: biến chữ thành vector, hỗ 
 ollama pull qwen2.5:7b      # model trả lời. Máy yếu: dùng qwen2.5:3b và sửa llm_model trong config.yaml
 ```
 
-Repo đã có sẵn 14 PDF trong `docs/` và index Chroma trong `chroma_db/` (974 chunk), nên **không cần embed lại**.
+Repo có sẵn 14 PDF trong `docs/`. Index Chroma (`chroma_db/`, 974 chunk) **không** nằm trong repo vì tạo lại được: lần đầu chạy `ingest.py` rồi `embed_store.py` (lệnh ở từng cách bên dưới).
 
 ### Cách 1: Docker và giao diện web (khuyên dùng)
 
@@ -67,8 +67,9 @@ Repo đã có sẵn 14 PDF trong `docs/` và index Chroma trong `chroma_db/` (97
 git clone https://github.com/binhvugia/rag-learning.git
 cd rag-learning
 docker compose build              # lần đầu mất vài phút
-docker compose run --rm seed      # chép index chroma_db/ trong repo vào Docker volume, làm một lần
 docker compose up -d              # bật Chroma server và trang web
+docker compose run --rm app python ingest.py        # lần đầu: chia PDF thành chunk
+docker compose run --rm app python embed_store.py   # lần đầu: tạo index trong Docker volume
 ```
 
 Mở **http://localhost:8501/ask** để hỏi. Các trang khác xem ở [Giao diện web](#giao-diện-web).
@@ -89,6 +90,8 @@ cd rag-learning
 python -m venv venv
 venv\Scripts\activate       # Mac/Linux: source venv/bin/activate
 pip install -r requirements.txt
+python ingest.py            # lần đầu: chia PDF thành chunk
+python embed_store.py       # lần đầu: tạo index chroma_db/
 python query.py "How many days of annual leave does a full-time employee get from the third year?"
 ```
 
@@ -288,7 +291,7 @@ Nguyên nhân: model `qwen2.5:7b` phải xử lý 3 ngôn ngữ cùng lúc (prom
 | `questions.json` | Bộ 10 câu cũ của tuần 1 (`evaluate.py --questions questions.json`) |
 | `Dockerfile`, `docker-compose.yml`, `.dockerignore` | Chạy project bằng Docker: Chroma server, trang web, mọi script |
 | `docs/` | 14 PDF dùng làm dữ liệu |
-| `chroma_db/` | Index chính (974 chunk), để chạy ngay không cần embed và để `seed` vào Docker |
+| `chroma_db/` | Index chính (974 chunk) khi chạy không dùng Docker. Không đưa lên GitHub: tạo bằng `ingest.py` + `embed_store.py` |
 | `notes/` | Sơ đồ luồng RAG và ghi chú về bản ghi Chroma |
 | `results/` | Mọi bảng kết quả: `results_*.csv` của `evaluate.py`, `eval_retrieval.py` (`results_retrieval_*`), `eval_generation.py` (`results_judge_*`); `report.md` và `results.csv` của lần chạy `run_eval.py` gần nhất |
 | `runs/` | Log mỗi lần chạy `query.py`, `evaluate.py` và mỗi câu hỏi trên web |
@@ -335,12 +338,13 @@ Mỗi bản ghi trong Chroma lưu những gì và từng trường dùng để l
 
 Mọi script chạy được trong Docker, không cần cài Python hay venv. Cần [Docker Desktop](https://www.docker.com/products/docker-desktop/) và Ollama đang chạy trên máy (container gọi tới Ollama qua `host.docker.internal:11434`).
 
-**Lần đầu** (build image mất vài phút, rồi chép index `chroma_db/` có sẵn trong repo vào Docker volume):
+**Lần đầu** (build image mất vài phút, rồi tạo index trong Docker volume):
 
 ```bash
 docker compose build
-docker compose run --rm seed
 docker compose up -d
+docker compose run --rm app python ingest.py
+docker compose run --rm app python embed_store.py
 ```
 
 **Những lần sau:** `docker compose up -d`
@@ -366,8 +370,8 @@ Container `app` dùng thẳng thư mục project (`.:/app`), nên sửa code kh�
 
 | Lệnh | Tác dụng |
 |---|---|
-| `docker compose run --rm seed` | Chép `chroma_db/` (bản trong repo) vào volume. Làm một lần lúc đầu, hoặc khi muốn quay về bản trong repo |
-| `docker compose run --rm export` | Chép index trong volume ra `chroma_db/`, ví dụ sau khi chạy `embed_store.py` trong Docker và muốn commit lên GitHub |
+| `docker compose run --rm seed` | Chép `chroma_db/` trên máy vào volume (ví dụ khi đã tạo index bằng Python trên máy, không muốn embed lại trong Docker) |
+| `docker compose run --rm export` | Chép index trong volume ra `chroma_db/` trên máy, ví dụ để dùng với cách 2 |
 
 Trước `seed` và `export`, chạy `docker compose down` để Chroma server không ghi dở. **Không dùng `docker compose down -v`**: `-v` xoá luôn volume, mất index trong Docker (tạo lại bằng `seed` hoặc `embed_store.py`).
 

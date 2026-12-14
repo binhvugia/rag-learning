@@ -1,17 +1,21 @@
 # Đo phần truy xuất (retrieval) – 09/12/2026
 
 Cài đặt: chunk_size 500, overlap 50, top_k 4, embedding bge-m3, index `eval_db/` (giống `evaluate.py`).
-Lệnh: `python eval_retrieval.py` → chi tiết từng câu trong `results/retrieval_cs500_ov50_k4.csv`. (Số trong file này là bản cũ ngày 09/12, trước khi thêm câu 21 và trang thay thế; số mới: `results/results_retrieval_cs500_ov50_k4.csv`, README.)
-Bộ câu hỏi: `eval/questions.jsonl`, 17 câu có đáp án + 3 câu not_in_docs (9, 10, 20).
+Lệnh: `python eval_retrieval.py` → chi tiết từng câu trong `results/results_retrieval_cs500_ov50_k4.csv` (file cũ ngày 09/12: `results/retrieval_cs500_ov50_k4.csv`).
+Bộ câu hỏi: `eval/questions.jsonl`, 21 câu: 18 câu có nguồn + 3 câu not_in_docs (9, 10, 20). Số mục 1 cập nhật ngày 14/12 theo lần chạy `runs/2026-12-14_09-35-46` (đã có câu 21 và trang thay thế `alt` cho câu 14, 15, 17, 21).
 
 ## 1. Điểm baseline (dán vào "Bảng điểm baseline", cột truy xuất)
 
-| hit@1 | hit@4 | MRR | precision@4 | recall@4 | full@4 |
-|---|---|---|---|---|---|
-| 0.647 | 0.882 | 0.765 | 0.426 | 0.882 | 0.882 |
+| hit@1 | hit@4 | MRR | precision@4 | recall@4 |
+|---|---|---|---|---|
+| 0.611 | 0.944 | 0.769 | 0.444 | 0.944 |
 
-- 11/17 câu có chunk đúng đứng đầu; 15/17 câu có chunk đúng trong top-4.
-- Chunk đúng đứng thứ 2 ở các câu 3, 5, 11, 17.
+Bản cũ ngày 09/12 (17 câu, chưa có `alt`): hit@1 0.647, hit@4 0.882, MRR 0.765, precision@4 0.426, recall@4 0.882.
+
+- 11/18 câu có chunk đúng đứng đầu; 17/18 câu có chunk đúng trong top-4.
+- Chunk đúng đứng thứ 2 ở các câu 3, 5, 11, 14, 17; thứ 3 ở câu 15.
+- Câu 3 và 11: chunk hạng 1 (trang 2) cũng chứa đáp án nhưng nhãn chỉ ghi một trang, nên bị tính trượt ở hit@1. Câu 15: chunk hạng 1 là `nist_sp1299_csf_overview.pdf` trang 2, cũng liệt kê đủ 6 Function. hit@1 thực tế cao hơn 0.611; đề xuất thêm `alt` đã ghi vào sheet "Sửa nhãn bộ dev", chờ duyệt.
+- **Câu 21 trượt (không có chunk đúng trong top-4):** câu hỏi cần cả NIST (Function RESPOND) và FTC (thông báo cho ai sau sự cố). Cả 4 chunk đều là tài liệu NIST (`nist_sp1299_csf_overview` trang 2, `nist_csf_2_0` trang 10, 7, 2), không có đoạn nào của `ftc_data_breach_response.pdf`. Với k = 8 cũng vậy. Nguyên nhân: phần NIST của câu hỏi giống các chunk NIST hơn, nên một nhóm tài liệu chiếm hết top-k; tăng k không giải quyết được. Hướng sửa (để thử ở tuần 3): giới hạn số chunk mỗi file trong top-k, MMR, hoặc thêm tìm theo từ khóa (BM25) cho tên riêng như "FTC". Chi tiết: `notes/phan-tich-loi-baseline.md`.
 - precision@4 thấp là bình thường: mỗi câu thường chỉ có 1–2 trang nguồn, các chunk còn lại trong top-4 là nhiễu.
 
 ## 2. Kiểm tra code bằng tính tay (MRR)

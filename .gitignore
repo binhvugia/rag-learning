@@ -4,7 +4,8 @@ __pycache__/
 *.pyc
 
 # Dữ liệu sinh ra khi chạy (tạo lại được bằng ingest.py / embed_store.py / evaluate.py)
-# chroma_db/ ĐƯỢC đưa lên GitHub để người khác hỏi ngay, không phải embed lại
+# Index Chroma tạo lại được bằng ingest.py + embed_store.py, không đưa lên GitHub
+chroma_db/
 eval_db/
 chunks.jsonl
 ocr_cache/
