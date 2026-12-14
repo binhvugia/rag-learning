@@ -201,6 +201,8 @@ Giám khảo trả về JSON `{"reason", "correct", "faithful"}`, lý do viết 
 | Trả lời, chấm từ khoá | Đúng | 18/21 (direct 12/12, multi 3/6, not_in_docs 3/3) |
 | Trả lời, chấm tay | correct · faithful | 18/21 · 20/21 |
 | Ngôn ngữ | Trả lời đúng ngôn ngữ của câu hỏi | 21/21 |
+| Giám khảo LLM (qwen2.5:7b) | Khớp với chấm tay: correct · faithful (zero-shot và few-shot như nhau) | 86% · 90% |
+| Độ ổn định | 3 lần chạy cùng cấu hình (`results/report.md`) | Điểm tự động giống hệt; giám khảo dao động 0.05–0.10 |
 
 Câu sai: 6, 19, 21, đều là câu tổng hợp. Phân tích theo nguyên nhân (chunk cắt rời đáp án, k nhỏ, một tài liệu chiếm hết top-k, prompt) và 3 hướng cải thiện cho tuần 3: [notes/phan-tich-loi-baseline.md](notes/phan-tich-loi-baseline.md).
 

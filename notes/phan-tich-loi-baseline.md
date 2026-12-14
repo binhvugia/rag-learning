@@ -55,3 +55,34 @@ Mỗi hướng ghi: làm gì, sửa câu nào, dự đoán chỉ số thay đổ
 
 - Chấm truy xuất theo đoạn (chunk_id + từ khóa) thay vì theo trang, để thấy lỗi kiểu câu 19.
 - Thêm câu tổng hợp và câu not_in_docs vào bộ test (hiện chỉ 6 và 3 câu), vì đây là nơi hệ thống sai.
+
+## 4. Kết quả chạy baseline 3 lần (`run_eval.py --repeat 3 --judge-mode both`, 14/12)
+
+Báo cáo đầy đủ: `results/report.md`, log `runs/2026-12-14_10-33-14`.
+
+**Điểm tự động ổn định:** cả 3 lần đều trả lời đúng 18/21 (sai 6, 19, 21), ngôn ngữ 21/21, hit@1 0.611, hit@4 0.944, MRR 0.769, precision@4 0.444.
+
+**Nhưng câu chữ không hoàn toàn giống nhau dù temperature 0:** lần 2 và lần 3 trả lời khác lần 1 ở câu 7, 8, 19 (lần 1 giống hệt lần chạy 10/12). Hai bản mới tự thêm một câu sai, mâu thuẫn với chính nó:
+- Câu 7: *"The document does not specify the exact percentage [3]"* ngay sau khi nói 3%.
+- Câu 8: *"The documents do not cover which Windows command shows the default gateway"* ngay sau khi nói ipconfig hiển thị default gateway.
+
+Chấm từ khoá vẫn cho đúng, nên điểm 18/21 không thấy lỗi này. Đây thêm một bằng chứng cho hướng 3: quy tắc "nói phần tài liệu không đề cập" của prompt v4 làm model tự thêm câu "không đề cập" sai.
+
+**Giám khảo LLM so với chấm tay.** Bản chấm tay làm trên câu trả lời của lần 1 (giống lần 10/12), nên chỉ lần 1 so sánh được hoàn toàn chính xác:
+
+| Lần 1 | Zero-shot | Few-shot |
+|---|---|---|
+| Khớp chấm tay (correct) | 18/21 = 86% | 18/21 = 86% |
+| Khớp chấm tay (faithful) | 19/21 = 90% | 19/21 = 90% |
+| Lỗi JSON | 0 | 0 |
+| Thời gian mỗi câu | 24.6 s | 27.2 s |
+
+Few-shot **không khớp tốt hơn** zero-shot, chậm hơn và chấm khắt khe hơn (correct trung bình 0.778 so với 0.873). Điểm của giám khảo dao động giữa các lần (chênh 0.048–0.095), trong khi chấm từ khoá không dao động.
+
+Các kiểu lỗi của giám khảo (đọc trường `reason`):
+- **Đọc sai tài liệu:** câu 6, cả hai kiểu đều nói tài liệu không có thông tin, trong khi đoạn [4] có "2 times ... public holidays"; vì vậy chấm "không biết" là đúng.
+- **Đọc sai câu trả lời:** câu 11, nói câu trả lời thiếu "Cortex-A76" dù câu trả lời có.
+- **Lý do mâu thuẫn với điểm:** câu 21 zero-shot viết "không trả lời phần FTC" nhưng vẫn cho correct = 1.
+- **Quá khắt khe vì đáp án mẫu dài:** câu 13 few-shot trừ điểm vì thiếu "dk = dv = 64", một chi tiết phụ trong đáp án mẫu. Nên rút gọn đáp án mẫu câu 13 thành "8 heads".
+
+Kết luận: giám khảo qwen2.5:7b khớp với người khoảng 81–86%, đủ để theo dõi xu hướng nhưng chưa đủ để thay chấm tay. Hướng cải thiện giám khảo: dùng model lớn hơn hoặc khác họ model của hệ thống (`--model`), bắt điểm phải theo đúng lý do, và chấm tay lại câu 7, 8 cho các bản trả lời mới.
