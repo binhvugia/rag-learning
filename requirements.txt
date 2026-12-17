@@ -3,3 +3,5 @@ chromadb==1.5.9      # giữ đúng phiên bản: chroma_db/ trong repo được
 pyyaml>=6.0         # config.yaml, docs_sources.yaml, runs/<time>/config.yaml
 pillow>=10.0        # OCR: open photos/scans and images inside scanned PDFs
 # pytesseract>=0.3  # only if ocr.engine is "tesseract" in config.yaml (also install the Tesseract program)
+rank-bm25>=0.2.2     # week 3: BM25 keyword search (retrievers.py)
+sentence-transformers>=3.0   # week 3: cross-encoder reranker (retrievers.py); pulls in PyTorch, large download

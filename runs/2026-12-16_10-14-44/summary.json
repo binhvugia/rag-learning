@@ -1,0 +1,52 @@
+{
+  "questions_file": "eval/dev.jsonl",
+  "scored_questions": 18,
+  "skipped_not_in_docs": [
+    9,
+    10,
+    20
+  ],
+  "chunk_size": 800,
+  "overlap": 80,
+  "chunker": "fixed",
+  "top_k": 4,
+  "chunks": 649,
+  "avg_chunk_chars": 661,
+  "hit@1": 0.778,
+  "hit@4": 1.0,
+  "recall@4": 0.944,
+  "mrr": 0.856,
+  "precision@4": 0.569,
+  "missed_ids": [],
+  "partial_ids": [
+    18,
+    21
+  ],
+  "top1_distance": {
+    "answerable": [
+      0.304,
+      0.3387,
+      0.36,
+      0.4125,
+      0.2776,
+      0.3757,
+      0.4723,
+      0.3638,
+      0.2486,
+      0.2707,
+      0.3476,
+      0.3873,
+      0.2846,
+      0.2444,
+      0.3095,
+      0.3755,
+      0.2405,
+      0.3012
+    ],
+    "not_in_docs": [
+      0.3806,
+      0.3099,
+      0.4675
+    ]
+  }
+}

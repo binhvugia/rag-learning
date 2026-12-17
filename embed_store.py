@@ -39,6 +39,7 @@ def main():
             "embedding_model": config.EMBED_MODEL,
             "chunk_size": config.CHUNK_SIZE,
             "overlap": config.CHUNK_OVERLAP,
+            "chunker": config.CHUNKER,
             "docs": docs_fingerprint(),
             "built_at": datetime.now().isoformat(timespec="seconds"),
         },

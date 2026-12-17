@@ -116,7 +116,10 @@ python run_eval.py --repeat 3         # chạy cùng cấu hình 3 lần để x
 python evaluate.py                    # chỉ hỏi bộ câu test và chấm bằng từ khoá + ngôn ngữ (--ids 6 19 để chạy vài câu)
 python eval_retrieval.py              # chỉ đo phần tìm kiếm: hit@1, hit@k, recall@k, MRR, precision@k, câu trượt
 python eval_generation.py             # LLM chấm câu trả lời (correct, faithful), so với điểm chấm tay
-python run_experiments.py             # chạy test với 5 bộ tham số, tự điền bảng kết quả bên dưới (khoảng 1 giờ)
+python run_experiments.py             # tuần 3: 9 thí nghiệm chunking trong experiments.yaml -> results/experiments.csv / .md
+python compare_retrieval.py --best    # tuần 3: top_k 2/4/6/8 và vector / BM25 / hybrid / rerank -> results/retrieval_methods_*.md
+python run_experiments.py --file experiments_answer.yaml --only prompt_v5   # tuần 3: thí nghiệm phần trả lời (prompt, kiểm tra ngôn ngữ, tách câu hỏi, rerank) -> results/experiments_answer.md
+python query.py -v "..."              # truy xuất theo config.yaml: retrieval vector|bm25|hybrid, rerank, decompose, language_guard
 python check_progress.py              # xem tiến độ của evaluate.py / run_experiments.py đang chạy
 python inspect_chunk.py northwind_employee_handbook_p1_c0   # xem một bản ghi được lưu trong Chroma
 ```
@@ -271,7 +274,7 @@ Nguyên nhân: model `qwen2.5:7b` phải xử lý 3 ngôn ngữ cùng lúc (prom
 | `config.py` | Đọc và kiểm tra `config.yaml`, mở kết nối tới Chroma (`chroma_client()`) |
 | `prompts/` | System prompt theo phiên bản: `prompt_v1.txt` đến `prompt_v4.txt` (đang dùng: v4, prompt riêng cho tiếng Anh và tiếng Việt); prompt của giám khảo `judge_zero_shot.txt`, `judge_few_shot.txt` |
 | `llm.py` | Gọi Ollama API (embedding và chat), chỉ dùng thư viện chuẩn của Python |
-| `ingest.py` | Đọc PDF và ảnh trong `docs/`, cắt chunk theo từng trang, gán `chunk_id` → `chunks.jsonl` |
+| `ingest.py` | Đọc PDF và ảnh trong `docs/`, cắt chunk theo từng trang (`chunk_text`: cắt đều; `chunk_recursive`: cắt ở cuối đoạn / câu / từ, chọn bằng `chunker` trong `config.yaml`), gán `chunk_id` → `chunks.jsonl` |
 | `ocr.py` | Đọc chữ từ ảnh và trang PDF scan bằng vision model (Ollama) hoặc Tesseract, có cache |
 | `embed_store.py` | Tạo embedding cho từng chunk và lưu vào Chroma |
 | `query.py` | Hỏi đáp: tìm top-k → ghép prompt → gọi LLM → in câu trả lời và nguồn |
@@ -282,8 +285,11 @@ Nguyên nhân: model `qwen2.5:7b` phải xử lý 3 ngôn ngữ cùng lúc (prom
 | `eval_retrieval.py` | Đo phần tìm kiếm: hit@1, hit@k, recall@k, MRR, precision@k, câu trượt, distance top-1 |
 | `eval_generation.py` | LLM-as-a-judge: chấm `correct` và `faithful`, so với điểm chấm tay |
 | `eval/questions.jsonl` | Golden set 21 câu (đang dùng) |
+| `eval/dev.jsonl`, `eval/test.jsonl` | Bộ dev (21 câu, dùng để thử nghiệm tuần 3) và bộ test (giữ lại, chỉ chạy cuối cùng) |
 | `eval/human_labels.csv` | Điểm chấm tay 21 câu trả lời của baseline, dùng để kiểm tra giám khảo LLM |
-| `run_experiments.py` | Chạy `evaluate.py` với 5 bộ tham số và tự điền bảng kết quả trong README |
+| `run_experiments.py`, `experiments.yaml` | Thí nghiệm chunking (tuần 3): chạy `eval_retrieval.py` cho từng thí nghiệm trong `experiments.yaml`, ghi `results/experiments.csv` và `results/experiments.md` |
+| `retrievers.py` | Các cách tìm chunk: vector, BM25 (`rank_bm25`), hybrid (RRF), reranker cross-encoder |
+| `compare_retrieval.py` | So sánh top_k 2/4/6/8 và 5 cách truy xuất trên bộ dev: điểm, thời gian mỗi câu, câu được sửa / bị làm hỏng |
 | `check_progress.py` | Xem tiến độ của `evaluate.py` / `run_experiments.py` đang chạy |
 | `inspect_chunk.py` | Mở một bản ghi trong Chroma (`collection.get`) và in mọi trường |
 | `download_docs.py` | Tải các PDF công khai trong `docs_sources.yaml` về `docs/` |
@@ -292,7 +298,8 @@ Nguyên nhân: model `qwen2.5:7b` phải xử lý 3 ngôn ngữ cùng lúc (prom
 | `Dockerfile`, `docker-compose.yml`, `.dockerignore` | Chạy project bằng Docker: Chroma server, trang web, mọi script |
 | `docs/` | 14 PDF dùng làm dữ liệu |
 | `chroma_db/` | Index chính (974 chunk) khi chạy không dùng Docker. Không đưa lên GitHub: tạo bằng `ingest.py` + `embed_store.py` |
-| `notes/` | Sơ đồ luồng RAG và ghi chú về bản ghi Chroma |
+| `notes/` | Sơ đồ luồng RAG, ghi chú về bản ghi Chroma, phân tích lỗi, thử nghiệm tuần 3 (`tuan3-chunking-truy-xuat.md`, tổng kết `thu-nghiem-tuan3.md`) |
+| `experiments_answer.yaml` | Thí nghiệm phần trả lời tuần 3 (baseline v2, kiểm tra ngôn ngữ, prompt v5, tách câu hỏi, rerank, hybrid, gộp, bộ test) |
 | `results/` | Mọi bảng kết quả: `results_*.csv` của `evaluate.py`, `eval_retrieval.py` (`results_retrieval_*`), `eval_generation.py` (`results_judge_*`); `report.md` và `results.csv` của lần chạy `run_eval.py` gần nhất |
 | `runs/` | Log mỗi lần chạy `query.py`, `evaluate.py` và mỗi câu hỏi trên web |
 

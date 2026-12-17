@@ -584,13 +584,16 @@ def ask(question):
     if "ask_col" not in _cache:
         _cache["ask_col"] = query.open_index()  # also checks the index matches config.yaml
     col = _cache["ask_col"]
+    if "ask_retriever" not in _cache:  # same pipeline as config.yaml: vector / bm25 / hybrid, rerank, decompose
+        _cache["ask_retriever"] = query.Retriever(col)
+    retriever = _cache["ask_retriever"]
     prompt = query.load_prompt()
     t0 = time.perf_counter()
-    hits = query.retrieve(col, question)
+    hits = retriever(question)
     answer = query.generate(question, hits, prompt)
     seconds = time.perf_counter() - t0
     log = RunLog("web", config.snapshot(), prompt, query.index_info(col))
-    log.add(question, hits, answer, seconds=seconds)
+    log.add(question, hits, answer, seconds=seconds, retrieval=retriever.last)
     return {
         "question": question,
         "answer": answer,

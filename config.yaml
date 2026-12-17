@@ -5,9 +5,16 @@
 # --- Chia chunk (đổi 2 giá trị này -> chạy lại ingest.py và embed_store.py) ---
 chunk_size: 500                # số ký tự mỗi chunk
 overlap: 50                    # số ký tự lặp lại giữa 2 chunk liền nhau (phải nhỏ hơn chunk_size)
+chunker: fixed                 # "fixed": cắt đúng mỗi chunk_size ký tự | "recursive": cắt ở ranh giới đoạn / dòng / câu (ingest.py)
 
 # --- Truy xuất ---
 top_k: 4                       # số chunk lấy ra cho mỗi câu hỏi
+retrieval: vector              # "vector" | "bm25" (từ khoá) | "hybrid" (vector + BM25 gộp bằng RRF) - retrievers.py
+rrf_k: 60                      # hằng số của RRF khi retrieval = hybrid
+rerank: false                  # true: lấy rerank_candidates ứng viên rồi chấm lại bằng cross-encoder, giữ top_k (cần sentence-transformers)
+rerank_model: BAAI/bge-reranker-v2-m3   # máy yếu: BAAI/bge-reranker-base (tiếng Việt có thể kém hơn)
+rerank_candidates: 20
+decompose: false               # true: LLM tách câu hỏi nhiều ý thành câu con, tìm riêng từng câu rồi gộp (prompts/decompose_v1.txt)
 
 # --- Model (chạy trong Ollama) ---
 embedding_model: bge-m3        # đa ngôn ngữ, tốt với tiếng Việt. Đổi model -> chạy lại embed_store.py
@@ -15,6 +22,7 @@ llm_model: qwen2.5:7b          # "qwen2.5:3b" hoặc "llama3.2:3b" nếu máy y�
 temperature: 0                 # 0 = luôn chọn token xác suất cao nhất, chạy lại cho cùng kết quả
 
 # --- Prompt ---
+language_guard: auto           # "auto": bật với prompt v3/v4 | "on" / "off": ép bật / tắt (code ghi ngôn ngữ trả lời + hỏi lại nếu sai ngôn ngữ)
 prompt_version: v4             # đọc system prompt từ prompts/prompt_<version>.txt. Sửa prompt -> tạo file phiên bản mới, đừng sửa bản cũ
 
 # --- Đường dẫn ---

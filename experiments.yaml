@@ -1,0 +1,57 @@
+# Danh sách thí nghiệm chunking cho run_experiments.py (ngày 3, tuần 3).
+# Mỗi thí nghiệm = baseline + MỘT thay đổi. Cột "changed" trong results/experiments.csv được tính tự động.
+# "hypothesis" là giả thuyết ghi TRƯỚC khi chạy; kết luận ghi sau vào notes/thu-nghiem-chunking.md.
+#
+# Lưu ý khi đọc kết quả: nhãn chấm theo TRANG (file + page), và chunk luôn nằm gọn trong một trang.
+# Chunk càng to thì một chunk càng phủ nhiều nội dung của trang -> hit@k dễ tăng mà không chắc câu trả lời tốt hơn,
+# và context gửi cho LLM dài hơn (xem cột context_chars = độ dài chunk TB × top_k).
+
+title: "Nhật ký thí nghiệm chunking (ngày 3)"
+
+baseline:
+  chunker: fixed
+  chunk_size: 500
+  overlap: 50
+  top_k: 4
+  questions: eval/dev.jsonl
+
+experiments:
+  - name: baseline
+    hypothesis: "Phải ra lại số của baseline tuần 2 trên bộ dev (hit@1 ≈ 0.61, hit@4 ≈ 0.94, MRR ≈ 0.77); nếu khác là có gì đó thay đổi ngoài ý muốn."
+
+  # --- 1. Kích thước chunk (overlap giữ khoảng 10%) ---
+  - name: size300
+    chunk_size: 300
+    overlap: 30
+    hypothesis: "Chunk nhỏ, ý tập trung -> hit@1 có thể tăng nhẹ; nhưng một trang thành nhiều chunk, top-4 dễ bị một trang chiếm -> recall câu multi (6, 7, 8, 18, 19) giảm."
+  - name: size800
+    chunk_size: 800
+    overlap: 80
+    hypothesis: "Mỗi chunk chứa nhiều ý hơn -> câu multi nằm cùng trang (19) dễ đủ ý hơn, hit@4 giữ hoặc tăng; hit@1 có thể giảm vì vector bị 'pha loãng'."
+  - name: size1200
+    chunk_size: 1200
+    overlap: 120
+    hypothesis: "hit@4 cao nhất (gần như cả trang là 1-2 chunk) nhưng context gấp 2.4 lần baseline; hit@1 / MRR có thể giảm ở câu cần chi tiết nhỏ (12, 13, 16)."
+
+  # --- 2. Overlap (chunk 500) ---
+  - name: overlap0
+    overlap: 0
+    hypothesis: "Câu có đáp án nằm ngay chỗ cắt bị mất -> hit@k giảm nhẹ hoặc giữ nguyên; số chunk giảm khoảng 10%."
+  - name: overlap100
+    overlap: 100
+    hypothesis: "Ít bị cắt rời đáp án hơn -> MRR tăng nhẹ; số chunk tăng khoảng 12%, nhiều chunk gần trùng nhau trong top-k."
+
+  # --- 3. Cách cắt: recursive (cắt ở đoạn -> dòng -> câu -> từ) ---
+  - name: recursive500
+    chunker: recursive
+    hypothesis: "Chunk kết thúc ở cuối câu nên ý trọn vẹn hơn -> hit@1 và MRR tăng so với fixed 500/50; số chunk tăng nhẹ vì chunk thường ngắn hơn 500."
+  - name: recursive300
+    chunker: recursive
+    chunk_size: 300
+    overlap: 30
+    hypothesis: "So với size300 (fixed): MRR tăng vì câu không bị cắt giữa chừng; vẫn có nhược điểm của chunk nhỏ ở câu multi."
+  - name: recursive800
+    chunker: recursive
+    chunk_size: 800
+    overlap: 80
+    hypothesis: "So với size800 (fixed): tốt hơn hoặc bằng; nếu tốt nhất bảng thì là ứng viên cho cấu hình mới."

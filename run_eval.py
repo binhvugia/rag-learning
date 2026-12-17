@@ -69,7 +69,8 @@ def fmt(v):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repeat", type=int, default=1)
-    ap.add_argument("--judge-mode", choices=["zero", "few", "both"], default="few")
+    ap.add_argument("--judge-mode", choices=["zero", "few", "both"], default="zero",
+                    help="zero-shot by default: in week 2 it agreed with the hand grades as well as few-shot, and is faster")
     ap.add_argument("--no-judge", action="store_true")
     ap.add_argument("--reuse-run", help="use the answers of an existing evaluate.py run (skips step 1)")
     ap.add_argument("--judge-model", default=None)
@@ -77,14 +78,22 @@ def main():
     ap.add_argument("--chunk-size", type=int)
     ap.add_argument("--overlap", type=int)
     ap.add_argument("--top-k", type=int)
+    ap.add_argument("--chunker", choices=["fixed", "recursive"])
     ap.add_argument("--prompt-version")
     ap.add_argument("--questions")
     ap.add_argument("--ids", type=int, nargs="+")
+    ap.add_argument("--language-guard", choices=["auto", "on", "off"])
+    ap.add_argument("--retrieval", choices=["vector", "bm25", "hybrid"])
+    ap.add_argument("--rerank", choices=["on", "off"])
+    ap.add_argument("--rerank-candidates", type=int)
+    ap.add_argument("--decompose", choices=["on", "off"])
     args = ap.parse_args()
 
     passthrough = []
     for flag, val in (("--chunk-size", args.chunk_size), ("--overlap", args.overlap), ("--top-k", args.top_k),
-                      ("--prompt-version", args.prompt_version), ("--questions", args.questions)):
+                      ("--chunker", args.chunker), ("--prompt-version", args.prompt_version), ("--questions", args.questions),
+                      ("--language-guard", args.language_guard), ("--retrieval", args.retrieval), ("--rerank", args.rerank),
+                      ("--rerank-candidates", args.rerank_candidates), ("--decompose", args.decompose)):
         if val is not None:
             passthrough += [flag, str(val)]
     if args.ids:
@@ -111,7 +120,8 @@ def main():
     # ---------- collect ----------
     first_cfg = (repeats[0]["eval"] / "config.yaml").read_text(encoding="utf-8")
     settings_lines = [l for l in first_cfg.splitlines()
-                      if l.split(":")[0] in ("chunk_size", "overlap", "top_k", "embedding_model", "llm_model",
+                      if l.split(":")[0] in ("chunk_size", "overlap", "chunker", "top_k", "retrieval", "rerank", "rerank_model",
+                                             "rerank_candidates", "decompose", "language_guard", "embedding_model", "llm_model",
                                              "temperature", "prompt_version")]
     metric_rows, question_rows = [], []
     for rep in repeats:
@@ -121,7 +131,11 @@ def main():
         m = {"repeat": rep["n"], "eval_run": rep["eval"].name,
              "answers_ok": ratio(es.get("answer_ok")), "language_ok": ratio(es.get("language_ok")),
              "hit@1": rs.get("hit@1"), f"hit@k": rs.get(f"hit@{k}"), "recall@k": rs.get(f"recall@{k}"),
-             "mrr": rs.get("mrr"), "precision@k": rs.get(f"precision@{k}")}
+             "mrr": rs.get("mrr"), "precision@k": rs.get(f"precision@{k}"),
+             "multi_recall@k": (rs.get("by_type") or {}).get("multi", {}).get("recall@k"),
+             "multi_answers_ok": ratio((es.get("by_type") or {}).get("multi")),
+             "seconds_per_question": es.get("avg_seconds"),
+             "retrieval_seconds": es.get("avg_retrieval_seconds")}
         for mode, s in js.get("modes", {}).items():
             m[f"judge_{mode}_correct"] = ratio(s.get("correct_rate"))
             m[f"judge_{mode}_faithful"] = ratio(s.get("faithful_rate"))
@@ -202,6 +216,18 @@ def main():
     for r in last_rows:
         if not r["answer_ok_keywords"] or any(r.get(f"judge_{mm}_correct") == 0 for mm in js.get("modes", {})):
             L.append(f"- **Q{r['id']}** ({r['type']}, {r['error_type']}): {r['answer'][:220]}")
+    modes = list(js.get("modes", {}))
+    if modes:
+        L += ["", "## Keyword check and judge disagree (grade these by hand)", "",
+              "| Q | Type | Keyword | " + " | ".join(f"Judge {m}" for m in modes) + " | Human | Answer |",
+              "|---|---|---|" + "---|" * len(modes) + "---|---|"]
+        for r in last_rows:
+            verdicts = [r.get(f"judge_{m}_correct") for m in modes]
+            if any(v is not None and v != r["answer_ok_keywords"] for v in verdicts):
+                L.append(f"| {r['id']} | {r['type']} | {r['answer_ok_keywords']} | "
+                         + " | ".join("-" if v is None else str(v) for v in verdicts)
+                         + f" | {'-' if r.get('human_correct') is None else r['human_correct']} | "
+                         + r["answer"][:160].replace("|", "/").replace("\n", " ") + " |")
     L += ["", "## Retrieval", "",
           f"Missed (no relevant chunk in top-{k}): {rs.get('missed_ids') or 'none'} · "
           f"partly found: {rs.get('partial_ids') or 'none'}", ""]

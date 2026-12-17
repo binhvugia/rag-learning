@@ -52,6 +52,7 @@ def snapshot(**overrides):
 # --- the 7 parameters that decide the results ---
 CHUNK_SIZE = RAW["chunk_size"]
 CHUNK_OVERLAP = RAW["overlap"]
+CHUNKER = RAW.get("chunker", "fixed")  # "fixed" or "recursive" (see ingest.py)
 TOP_K = RAW["top_k"]
 EMBED_MODEL = RAW["embedding_model"]
 CHAT_MODEL = RAW["llm_model"]

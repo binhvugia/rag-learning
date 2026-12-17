@@ -5,6 +5,7 @@ Usage:
   python eval_retrieval.py                       # settings from config.yaml (chunk 500/50, top_k 4)
   python eval_retrieval.py --top-k 8             # other k
   python eval_retrieval.py --chunk-size 1000 --overlap 100
+  python eval_retrieval.py --chunker recursive --questions eval/dev.jsonl   # chunks cut at sentence ends
   python eval_retrieval.py --from-run runs/2026-12-09_15-38-07   # re-score chunks saved in an old log,
                                                                   # no Ollama needed
 
@@ -30,7 +31,8 @@ import time
 from pathlib import Path
 
 import config
-from evaluate import DEFAULT_QUESTIONS, load_questions, source_matches
+from evaluate import (DEFAULT_QUESTIONS, add_pipeline_args, load_questions, pipeline_overrides, pipeline_tag,
+                      source_matches)
 from run_log import RunLog
 
 
@@ -69,12 +71,17 @@ def main():
     ap.add_argument("--chunk-size", type=int, default=None, help=f"default from config.yaml: {config.CHUNK_SIZE}")
     ap.add_argument("--overlap", type=int, default=None, help=f"default from config.yaml: {config.CHUNK_OVERLAP}")
     ap.add_argument("--top-k", type=int, default=None, help=f"default from config.yaml: {config.TOP_K}")
+    ap.add_argument("--chunker", choices=["fixed", "recursive"], default=None,
+                    help=f"default from config.yaml: {config.CHUNKER}")
     ap.add_argument("--questions", default=DEFAULT_QUESTIONS)
+    add_pipeline_args(ap)
     ap.add_argument("--from-run", help="re-score the chunks saved in runs/<time>/log.jsonl instead of retrieving")
     args = ap.parse_args()
 
-    settings = config.snapshot(chunk_size=args.chunk_size, overlap=args.overlap, top_k=args.top_k)
-    size, overlap, top_k = settings["chunk_size"], settings["overlap"], settings["top_k"]
+    settings = config.snapshot(chunk_size=args.chunk_size, overlap=args.overlap, top_k=args.top_k,
+                               chunker=args.chunker, **pipeline_overrides(args))
+    settings.setdefault("chunker", config.CHUNKER)
+    size, overlap, top_k, chunker = settings["chunk_size"], settings["overlap"], settings["top_k"], settings["chunker"]
     questions = load_questions(args.questions)
 
     if args.from_run:
@@ -85,22 +92,39 @@ def main():
             print(f"Not in {args.from_run} (skipped): {missing}")
         top_k = len(next(iter(saved.values())))
         settings["top_k"] = top_k
+        import yaml  # the pipeline of the saved run, so the result file is named after it
+        run_cfg = yaml.safe_load((Path(args.from_run) / "config.yaml").read_text(encoding="utf-8")) or {}
+        for key in ("chunk_size", "overlap", "chunker", "retrieval", "rerank", "decompose"):
+            if key in run_cfg:
+                settings[key] = run_cfg[key]
+        size, overlap, chunker = settings["chunk_size"], settings["overlap"], settings.get("chunker", "fixed")
+        saved_seconds = {}
+        for line in (Path(args.from_run) / "log.jsonl").read_text(encoding="utf-8").splitlines():
+            rec = json.loads(line) if line.strip() else {}
+            if rec.get("retrieval_seconds") is not None:
+                saved_seconds[rec["question"]] = rec["retrieval_seconds"]
         index_info = {"from_run": args.from_run}
         get_hits = lambda q: saved[q["question"]]
     else:
         from evaluate import get_collection
-        from query import retrieve
-        col = get_collection(size, overlap)
-        index_info = {"collection": col.name, "chunks": col.count()}
-        get_hits = lambda q: retrieve(col, q["question"], top_k)
+        from query import Retriever
+        col = get_collection(size, overlap, chunker)
+        retriever = Retriever(col, settings)
+        print(f"Retrieval: {retriever.describe()}")
+        lengths = [len(d) for d in col.get(include=["documents"])["documents"]]
+        index_info = {"collection": col.name, "chunks": col.count(),
+                      "avg_chunk_chars": round(sum(lengths) / len(lengths)) if lengths else 0}
+        get_hits = lambda q: retriever(q["question"], top_k)
 
     log = RunLog("eval_retrieval", settings, "(retrieval only, no prompt)", index_info)
-    print(f"Questions: {args.questions} ({len(questions)}) | chunk {size}/{overlap} | top_k {top_k}\n")
+    print(f"Questions: {args.questions} ({len(questions)}) | {chunker} chunk {size}/{overlap} | top_k {top_k}\n")
 
     rows, scored, top1 = [], [], {"answerable": [], "not_in_docs": []}
+    seconds = []
     for q in questions:
         t0 = time.perf_counter()
         hits = get_hits(q)
+        seconds.append(saved_seconds.get(q["question"]) if args.from_run else time.perf_counter() - t0)
         d1 = hits[0]["distance"] if hits else None
         group = "not_in_docs" if q["type"] == "not_in_docs" else "answerable"
         if d1 is not None:
@@ -135,10 +159,22 @@ def main():
 
     n = len(scored)
     mean = lambda key: sum(s[key] for _, _, s in scored) / n if n else 0.0
+    by_type = {}
+    for t in dict.fromkeys(q["type"] for q, _, _ in scored):
+        grp = [s for q, _, s in scored if q["type"] == t]
+        by_type[t] = {"n": len(grp), "hit@k": round(sum(s["hit@k"] for s in grp) / len(grp), 3),
+                      "recall@k": round(sum(s["recall@k"] for s in grp) / len(grp), 3),
+                      "mrr": round(sum(s["rr"] for s in grp) / len(grp), 3)}
+    secs = [x for x in seconds if x is not None]
     summary = {
         "questions_file": args.questions, "scored_questions": n,
         "skipped_not_in_docs": [q["id"] for q in questions if q["type"] == "not_in_docs"],
-        "chunk_size": size, "overlap": overlap, "top_k": top_k,
+        "chunk_size": size, "overlap": overlap, "chunker": chunker, "top_k": top_k,
+        "retrieval": settings.get("retrieval", "vector"), "rerank": bool(settings.get("rerank")),
+        "decompose": bool(settings.get("decompose")),
+        "ms_per_question": round(1000 * sum(secs) / len(secs)) if secs else None,
+        "by_type": by_type,
+        "chunks": index_info.get("chunks"), "avg_chunk_chars": index_info.get("avg_chunk_chars"),
         "hit@1": round(mean("hit@1"), 3), f"hit@{top_k}": round(mean("hit@k"), 3),
         f"recall@{top_k}": round(mean("recall@k"), 3), "mrr": round(mean("rr"), 3),
         f"precision@{top_k}": round(mean("precision@k"), 3),
@@ -148,7 +184,10 @@ def main():
     }
     log.write_json("summary.json", summary)
 
-    out = Path(config.RESULTS_DIR) / f"results_retrieval_cs{size}_ov{overlap}_k{top_k}.csv"
+    tag = f"cs{size}_ov{overlap}_k{top_k}" + ("" if chunker == "fixed" else f"_{chunker}") + pipeline_tag(settings)
+    if args.questions != DEFAULT_QUESTIONS:
+        tag += "_" + Path(args.questions).stem  # e.g. _dev: don't overwrite the golden-set file
+    out = Path(config.RESULTS_DIR) / f"results_retrieval_{tag}.csv"
     out.parent.mkdir(exist_ok=True)
     with open(out, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
@@ -162,6 +201,9 @@ def main():
     print(f"hit@{top_k}            : {summary[f'hit@{top_k}']:.3f}")
     print(f"recall@{top_k}         : {summary[f'recall@{top_k}']:.3f}")
     print(f"MRR              : {summary['mrr']:.3f}")
+    for t, v in by_type.items():
+        print(f"  {t:<15}: n {v['n']}, hit@{top_k} {v['hit@k']:.3f}, recall@{top_k} {v['recall@k']:.3f}, MRR {v['mrr']:.3f}")
+    print(f"Time / question  : {summary['ms_per_question']} ms")
     print(f"precision@{top_k}      : {summary[f'precision@{top_k}']:.3f}")
 
     print("\n---- Hand check: MRR of the first 3 scored questions ----")

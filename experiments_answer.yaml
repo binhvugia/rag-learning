@@ -1,0 +1,70 @@
+# Thí nghiệm phần TRẢ LỜI (tuần 3, ngày 5 và 6) cho run_experiments.py:
+#   python run_experiments.py --file experiments_answer.yaml --only <tên>
+# Mỗi thí nghiệm chạy run_eval.py: trả lời + chỉ số truy xuất + giám khảo zero-shot, `repeat` lần.
+# Một lần chạy 21 câu mất khoảng 12–15 phút (rerank: thêm khoảng 12 s/câu trên CPU).
+# Kết quả: results/experiments_answer.csv và results/experiments_answer.md
+#
+# Quy tắc: mỗi thí nghiệm ngày 5 = baseline + MỘT thay đổi. Giả thuyết ghi TRƯỚC khi chạy.
+# Bộ test (eval/test.jsonl) chỉ chạy ở cuối, mỗi cấu hình MỘT lần, không chỉnh gì sau khi xem số.
+
+title: "Nhật ký thí nghiệm phần trả lời (ngày 5–6)"
+
+baseline:
+  kind: answer
+  chunker: fixed
+  chunk_size: 500
+  overlap: 50
+  top_k: 4
+  questions: eval/dev.jsonl
+  retrieval: vector
+  rerank: false
+  decompose: false
+  prompt_version: v2          # baseline của tuần 3 (ngày 1): prompt v2
+  language_guard: "off"       # v2 không có kiểm tra ngôn ngữ bằng code
+  repeat: 1
+
+experiments:
+  # ---------------- Ngày 5: từng thay đổi riêng so với baseline v2 ----------------
+  - name: baseline
+    hypothesis: "Lặp lại số baseline ngày 1 trên bộ dev (prompt v2): câu sai 6, 19, 21; có thể có câu trả lời sai ngôn ngữ hoặc lẫn tiếng Trung."
+
+  - name: language_guard
+    language_guard: "on"
+    hypothesis: "Code ghi ngôn ngữ cần trả lời + hỏi lại khi sai ngôn ngữ -> Ngôn ngữ = 1.000; tỷ lệ đúng giữ nguyên; chậm hơn vài giây ở câu phải hỏi lại."
+
+  - name: prompt_v5
+    prompt_version: v5
+    hypothesis: "Quy tắc 'trả lời mọi phần có trong tài liệu, chỉ nói thiếu sau khi đọc hết các đoạn' -> câu 6 trả lời được phần '2 times' thay vì 'không biết', bớt câu 'tài liệu không đề cập' sai (7, 8, 19 tuần 2) -> judge faithful tăng; not_in_docs giữ 3/3."
+
+  - name: decompose
+    decompose: true
+    hypothesis: "Tách câu multi thành câu con và tìm riêng -> câu 21 lấy được đoạn FTC, multi recall@k tăng; câu direct gần như không đổi (LLM trả về 1 câu con); thêm 1 lần gọi LLM mỗi câu (+3–6 s)."
+
+  - name: rerank
+    rerank: true
+    hypothesis: "Ngày 4: rerank cho MRR 0.861 -> 1.000 trên truy xuất. Câu trả lời đúng hơn ở câu đoạn đúng trước đây đứng sau (19); chậm thêm khoảng 12 s/câu."
+
+  - name: hybrid
+    retrieval: hybrid
+    hypothesis: "Ngày 4: hybrid cho MRR 0.944, gần như không tốn thêm thời gian. Nếu câu trả lời tốt gần bằng rerank thì là lựa chọn rẻ hơn."
+
+  # ---------------- Ngày 6: gộp các thay đổi "Giữ" (sửa danh sách này theo kết quả ngày 5) ----------------
+  - name: combined
+    rerank: true
+    decompose: true
+    prompt_version: v5
+    language_guard: "on"
+    repeat: 2
+    hypothesis: "Gộp các thay đổi có lợi: tỷ lệ đúng >= thay đổi tốt nhất ở trên; cần đo lại vì các thay đổi có thể chồng lấn (ví dụ decompose và rerank cùng sửa câu 21)."
+
+  # ---------------- Ngày 6: bộ test, chạy MỘT lần mỗi cấu hình, không chỉnh sau khi xem số ----------------
+  - name: test_baseline
+    questions: eval/test.jsonl
+    hypothesis: "Bộ test chưa dùng để chỉnh: điểm có thể thấp hơn bộ dev."
+  - name: test_combined
+    questions: eval/test.jsonl
+    rerank: true
+    decompose: true
+    prompt_version: v5
+    language_guard: "on"
+    hypothesis: "Nếu cải tiến là thật (không học tủ bộ dev), combined cũng tốt hơn baseline trên bộ test."

@@ -7,6 +7,8 @@ Usage:
 
 Every session is logged to runs/<time>/ (config, prompt, question, retrieved chunks, answer).
 """
+import json
+import math
 import re
 import sys
 import time
@@ -41,9 +43,11 @@ def open_index():
                  f"run embed_store.py again (or change config.yaml back).")
     if not built_model:
         print("Warning: index built by an old embed_store.py (no settings saved). Run ingest.py + embed_store.py again.")
-    elif (meta.get("chunk_size"), meta.get("overlap")) != (config.CHUNK_SIZE, config.CHUNK_OVERLAP):
-        print(f"Warning: index uses chunk_size={meta.get('chunk_size')}, overlap={meta.get('overlap')} but "
-              f"config.yaml says {config.CHUNK_SIZE}/{config.CHUNK_OVERLAP}. Run ingest.py + embed_store.py to apply.")
+    elif ((meta.get("chunk_size"), meta.get("overlap"), meta.get("chunker", "fixed"))
+          != (config.CHUNK_SIZE, config.CHUNK_OVERLAP, config.CHUNKER)):
+        print(f"Warning: index uses chunker={meta.get('chunker', 'fixed')}, chunk_size={meta.get('chunk_size')}, "
+              f"overlap={meta.get('overlap')} but config.yaml says {config.CHUNKER} "
+              f"{config.CHUNK_SIZE}/{config.CHUNK_OVERLAP}. Run ingest.py + embed_store.py to apply.")
     return col
 
 
@@ -62,6 +66,130 @@ def retrieve(collection, question, top_k=None):
     return [{"chunk_id": cid, "text": doc, "distance": dist, **meta}
             for cid, doc, meta, dist in zip(res["ids"][0], res["documents"][0],
                                             res["metadatas"][0], res["distances"][0])]
+
+
+# ------------------------------------------------------------------ retrieval pipeline (week 3)
+DECOMPOSE_SCHEMA = {"type": "object", "properties": {"sub_questions": {
+    "type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 3}}, "required": ["sub_questions"]}
+_RERANKERS = {}  # model name -> Reranker, loaded once per process (loading takes about a minute)
+
+
+def decompose_question(question, prompt_file="decompose_v1"):
+    """Ask the LLM to split a question into self-contained sub-questions (1 = not split). Never fails:
+    any problem returns [question]."""
+    path = Path(config.PROMPTS_DIR) / f"{prompt_file}.txt"
+    try:
+        raw = chat([{"role": "system", "content": path.read_text(encoding="utf-8").strip()},
+                    {"role": "user", "content": question}], temperature=0, fmt=DECOMPOSE_SCHEMA)
+        subs = [s.strip() for s in json.loads(raw)["sub_questions"] if isinstance(s, str) and s.strip()]
+    except Exception as e:  # bad JSON, missing file...: fall back to the plain question
+        print(f"    (decompose failed: {e})")
+        return [question]
+    return subs[:3] or [question]
+
+
+def _cosine_distance(a, b):
+    dot = sum(x * y for x, y in zip(a, b))
+    na, nb = math.sqrt(sum(x * x for x in a)), math.sqrt(sum(y * y for y in b))
+    return 1 - dot / (na * nb) if na and nb else 1.0
+
+
+class Retriever:
+    """Finds the chunks for a question, with the retrieval settings of config.yaml (or a snapshot of it):
+      retrieval: vector | bm25 | hybrid      how candidates are found (retrievers.py)
+      rerank: true/false                     re-sort `rerank_candidates` candidates with a cross-encoder, keep top_k
+      decompose: true/false                  LLM splits a multi-part question; each part is searched on its own
+                                             and the lists are merged in turns (1st of each, 2nd of each, ...)
+                                             up to top_k chunks, so the context stays as long as without it
+    Every hit gets a cosine `distance` (also BM25-only hits) so logs and metrics work the same for every method.
+    After each call, self.last holds what happened: sub-questions and time per step."""
+
+    def __init__(self, col, settings=None):
+        s = settings or config.RAW
+        self.col = col
+        self.method = s.get("retrieval", "vector")
+        if self.method not in ("vector", "bm25", "hybrid"):
+            raise SystemExit(f"retrieval must be vector, bm25 or hybrid, not '{self.method}'")
+        self.rerank = bool(s.get("rerank", False))
+        self.rerank_model = s.get("rerank_model", "BAAI/bge-reranker-v2-m3")
+        self.candidates = int(s.get("rerank_candidates", 20))
+        self.rrf_k = int(s.get("rrf_k", 60))
+        self.decompose = bool(s.get("decompose", False))
+        self._bm25 = None
+        self.last = {}
+
+    def describe(self):
+        return (self.method + (f" + rerank ({self.rerank_model}, {self.candidates} candidates)" if self.rerank else "")
+                + (" + decompose" if self.decompose else ""))
+
+    def _bm25_index(self):
+        if self._bm25 is None:
+            from retrievers import BM25Index
+            self._bm25 = BM25Index.from_collection(self.col)
+        return self._bm25
+
+    def _reranker(self):
+        if self.rerank_model not in _RERANKERS:
+            from retrievers import Reranker
+            print(f"Loading reranker {self.rerank_model} (first time downloads it)...", flush=True)
+            _RERANKERS[self.rerank_model] = Reranker(self.rerank_model)
+        return _RERANKERS[self.rerank_model]
+
+    def _search(self, question, n, qvec):
+        from retrievers import bm25_search, hybrid_search, vector_search
+        if self.method == "vector":
+            return vector_search(self.col, question, n, qvec)
+        if self.method == "bm25":
+            return bm25_search(self._bm25_index(), question, n)
+        return hybrid_search(self.col, self._bm25_index(), question, n, candidates=max(n, self.candidates),
+                             rrf_k=self.rrf_k, query_vec=qvec)
+
+    def _fill_distances(self, hits, qvec):
+        missing = [h["chunk_id"] for h in hits if h.get("distance") is None]
+        if missing:
+            got = self.col.get(ids=missing, include=["embeddings"])
+            emb = dict(zip(got["ids"], got["embeddings"]))
+            for h in hits:
+                if h.get("distance") is None and h["chunk_id"] in emb:
+                    h["distance"] = _cosine_distance(qvec, list(emb[h["chunk_id"]]))
+        return hits
+
+    def _one(self, question, top_k):
+        qvec = embed([question])[0]  # also needed for the distance of BM25 hits
+        if self.rerank:
+            t0 = time.perf_counter()
+            candidates = self._search(question, max(self.candidates, top_k), qvec)
+            self.last["search_s"] = self.last.get("search_s", 0) + time.perf_counter() - t0
+            t0 = time.perf_counter()
+            hits = self._reranker().rerank(question, candidates, top_k)
+            self.last["rerank_s"] = self.last.get("rerank_s", 0) + time.perf_counter() - t0
+        else:
+            t0 = time.perf_counter()
+            hits = self._search(question, top_k, qvec)
+            self.last["search_s"] = self.last.get("search_s", 0) + time.perf_counter() - t0
+        return self._fill_distances([dict(h) for h in hits], qvec)
+
+    def __call__(self, question, top_k=None):
+        top_k = top_k or config.TOP_K
+        self.last = {}
+        subs = [question]
+        if self.decompose:
+            t0 = time.perf_counter()
+            subs = decompose_question(question)
+            self.last["decompose_s"] = time.perf_counter() - t0
+        if len(subs) <= 1:
+            hits = self._one(question, top_k)
+        else:
+            lists = [self._one(sub, top_k) for sub in subs]
+            hits, seen = [], set()
+            for rank in range(top_k):  # take turns: best of each sub-question first
+                for lst in lists:
+                    if rank < len(lst) and lst[rank]["chunk_id"] not in seen and len(hits) < top_k:
+                        seen.add(lst[rank]["chunk_id"])
+                        hits.append({**lst[rank], "sub_question": subs[lists.index(lst)]})
+        self.last["sub_questions"] = subs if len(subs) > 1 else []
+        self.last = {k: (round(v, 3) if isinstance(v, float) else v) for k, v in self.last.items()}
+        return hits
 
 
 def build_context(hits):
@@ -109,9 +237,20 @@ def translate(text, lang):
     ]).strip()
 
 
-def generate(question, hits, prompt):
+def guard_on(prompt, setting=None):
+    """language_guard in config.yaml: "auto" = on for prompts built for it (v3, v4 mention the language line),
+    "on" / "off" force it, so its effect can be measured on its own (week 3 ablation)."""
+    setting = str(setting if setting is not None else config.RAW.get("language_guard", "auto")).lower()
+    if setting in ("on", "true", "1", "yes"):
+        return True
+    if setting in ("off", "false", "0", "no"):
+        return False
+    return LANGUAGE_LINE in prompt
+
+
+def generate(question, hits, prompt, language_guard=None):
     user = f"Context:\n{build_context(hits)}\n\nQuestion: {question}"
-    guard = LANGUAGE_LINE in prompt
+    guard = guard_on(prompt, language_guard)
     lang = answer_language(question)
     if guard:
         user += f"\n\n{LANGUAGE_LINE} {lang}"
@@ -134,9 +273,12 @@ def generate(question, hits, prompt):
     return answer
 
 
-def ask(collection, question, prompt, log, verbose=False):
+def ask(collection, question, prompt, log, verbose=False, retriever=None):
     t0 = time.perf_counter()
-    hits = retrieve(collection, question)
+    retriever = retriever or Retriever(collection)
+    hits = retriever(question)
+    if verbose and retriever.last.get("sub_questions"):
+        print("sub-questions:", " | ".join(retriever.last["sub_questions"]))
 
     if verbose:
         print("\n--- retrieved chunks ---")
@@ -146,7 +288,7 @@ def ask(collection, question, prompt, log, verbose=False):
         print("------------------------")
 
     answer = generate(question, hits, prompt)
-    log.add(question, hits, answer, seconds=time.perf_counter() - t0)
+    log.add(question, hits, answer, seconds=time.perf_counter() - t0, retrieval=retriever.last)
 
     print(f"\n{answer}\n\nSources:")
     for n, h in enumerate(hits, start=1):
@@ -163,8 +305,10 @@ def main():
     prompt = load_prompt()
     log = RunLog("query", config.snapshot(), prompt, index_info(collection))
 
+    retriever = Retriever(collection)
+    print(f"Retrieval: {retriever.describe()} | top_k {config.TOP_K} | prompt {config.PROMPT_VERSION}")
     if args:
-        ask(collection, " ".join(args), prompt, log, verbose)
+        ask(collection, " ".join(args), prompt, log, verbose, retriever)
     else:
         print("Ask a question about your PDFs (empty line to quit).")
         while True:
@@ -174,7 +318,7 @@ def main():
                 break
             if not q:
                 break
-            ask(collection, q, prompt, log, verbose)
+            ask(collection, q, prompt, log, verbose, retriever)
 
     if log.count:
         print(f"\nLog saved to {log.dir}/")

@@ -36,7 +36,7 @@ import chromadb
 import config
 from ingest import build_records, docs_fingerprint
 from llm import embed
-from query import generate, language_ok, load_prompt, retrieve
+from query import Retriever, generate, language_ok, load_prompt
 from run_log import RunLog
 
 EVAL_DB = "eval_db"
@@ -63,10 +63,12 @@ def load_questions(path):
     return questions
 
 
-def get_collection(size, overlap):
+def get_collection(size, overlap, chunker="fixed"):
+    """Eval index for one chunk setting. "fixed" keeps the old name (cs500-ov50-bge-m3), so the
+    indexes built before chunk_recursive existed are reused; other chunkers add their name."""
     client = chromadb.PersistentClient(path=EVAL_DB)
     model = re.sub(r"[^a-zA-Z0-9]", "-", config.EMBED_MODEL)
-    name = f"cs{size}-ov{overlap}-{model}"
+    name = f"cs{size}-ov{overlap}-{model}" + ("" if chunker == "fixed" else f"-{chunker}")
     fingerprint = docs_fingerprint()
 
     try:
@@ -82,9 +84,9 @@ def get_collection(size, overlap):
 
     col = client.create_collection(name, metadata={
         "hnsw:space": "cosine", "docs": fingerprint, "format": INDEX_FORMAT,
-        "embedding_model": config.EMBED_MODEL, "chunk_size": size, "overlap": overlap,
+        "embedding_model": config.EMBED_MODEL, "chunk_size": size, "overlap": overlap, "chunker": chunker,
     })
-    records = build_records(size, overlap)  # same reader as ingest.py (scanned PDFs / images are OCR'd, cached)
+    records = build_records(size, overlap, chunker=chunker)  # same reader as ingest.py (scanned PDFs / images are OCR'd, cached)
     print(f"Building index '{name}': {len(records)} chunks...")
     for start in range(0, len(records), 32):
         batch = records[start:start + 32]
@@ -93,6 +95,32 @@ def get_collection(size, overlap):
                 metadatas=[{"source": r["source"], "page": r["page"], "chunk": r["chunk"], "ocr": r["ocr"]}
                            for r in batch])
     return col
+
+
+def add_pipeline_args(ap):
+    """Week 3: the retrieval / generation switches, shared by evaluate.py, eval_retrieval.py and run_eval.py."""
+    ap.add_argument("--retrieval", choices=["vector", "bm25", "hybrid"], help=f"default from config.yaml: {config.RAW.get('retrieval', 'vector')}")
+    ap.add_argument("--rerank", choices=["on", "off"], help=f"default from config.yaml: {config.RAW.get('rerank', False)}")
+    ap.add_argument("--rerank-candidates", type=int)
+    ap.add_argument("--decompose", choices=["on", "off"], help=f"default from config.yaml: {config.RAW.get('decompose', False)}")
+
+
+def pipeline_overrides(args):
+    onoff = lambda v: None if v is None else v == "on"
+    return {"retrieval": args.retrieval, "rerank": onoff(args.rerank), "rerank_candidates": args.rerank_candidates,
+            "decompose": onoff(args.decompose)}
+
+
+def pipeline_tag(settings):
+    """Suffix for result file names when the retrieval pipeline is not the plain vector search."""
+    tag = ""
+    if settings.get("retrieval", "vector") != "vector":
+        tag += f"_{settings['retrieval']}"
+    if settings.get("rerank"):
+        tag += "_rerank"
+    if settings.get("decompose"):
+        tag += "_decompose"
+    return tag
 
 
 def source_matches(e, hit):
@@ -123,14 +151,23 @@ def main():
     ap.add_argument("--chunk-size", type=int, default=None, help=f"default from config.yaml: {config.CHUNK_SIZE}")
     ap.add_argument("--overlap", type=int, default=None, help=f"default from config.yaml: {config.CHUNK_OVERLAP}")
     ap.add_argument("--top-k", type=int, default=None, help=f"default from config.yaml: {config.TOP_K}")
+    ap.add_argument("--chunker", choices=["fixed", "recursive"], default=None,
+                    help=f"default from config.yaml: {config.CHUNKER}")
     ap.add_argument("--prompt-version", default=None, help=f"default from config.yaml: {config.PROMPT_VERSION}")
+    ap.add_argument("--language-guard", choices=["auto", "on", "off"],
+                    help=f"default from config.yaml: {config.RAW.get('language_guard', 'auto')}")
+    add_pipeline_args(ap)
     ap.add_argument("--ids", type=int, nargs="+", help="only run these question ids, e.g. --ids 13 14 18")
     ap.add_argument("--questions", default=DEFAULT_QUESTIONS, help=f"question file (default {DEFAULT_QUESTIONS})")
     args = ap.parse_args()
 
     settings = config.snapshot(chunk_size=args.chunk_size, overlap=args.overlap,
-                               top_k=args.top_k, prompt_version=args.prompt_version)
+                               top_k=args.top_k, prompt_version=args.prompt_version, chunker=args.chunker,
+                               language_guard=args.language_guard, **pipeline_overrides(args))
+    settings.setdefault("chunker", config.CHUNKER)
+    settings.setdefault("language_guard", "auto")
     size, overlap, top_k = settings["chunk_size"], settings["overlap"], settings["top_k"]
+    chunker = settings["chunker"]
     if overlap >= size:
         raise SystemExit("--overlap must be smaller than --chunk-size")
     prompt = load_prompt(str(settings["prompt_version"]))
@@ -141,16 +178,21 @@ def main():
         if not questions:
             raise SystemExit(f"No question with id {args.ids} in {args.questions}")
     print(f"Questions: {args.questions} ({len(questions)})")
-    col = get_collection(size, overlap)
+    col = get_collection(size, overlap, chunker)
     index_info = {k: v for k, v in (col.metadata or {}).items() if k != "docs"}
     log = RunLog("evaluate", settings, prompt, {"collection": col.name, "chunks": col.count(), **index_info})
+    retriever = Retriever(col, settings)
+    from query import guard_on
+    print(f"Retrieval: {retriever.describe()} | top_k {top_k} | prompt {settings['prompt_version']} | "
+          f"language guard {'on' if guard_on(prompt, settings['language_guard']) else 'off'}")
 
     rows = []
     for q in questions:
         print(f"\n[{q['id']}] {q['question']}")
         t0 = time.perf_counter()
-        hits = retrieve(col, q["question"], top_k)
-        answer = generate(q["question"], hits, prompt)
+        hits = retriever(q["question"], top_k)
+        t_retrieval = time.perf_counter() - t0
+        answer = generate(q["question"], hits, prompt, settings["language_guard"])
         r_ok, a_ok = retrieval_ok(q["expected_sources"], hits), answer_ok(q, answer)
         l_ok = language_ok(q["question"], answer)
 
@@ -164,7 +206,10 @@ def main():
         log.add(q["question"], hits, answer, seconds=time.perf_counter() - t0,
                 id=q["id"], type=q["type"], expected_answer=q["expected_answer"],
                 expected_sources=q["expected_sources"], retrieval_ok=r_ok, answer_ok=a_ok,
-                language_ok=l_ok, error=error)
+                language_ok=l_ok, error=error, retrieval=retriever.last,
+                retrieval_seconds=round(t_retrieval, 3))
+        if retriever.last.get("sub_questions"):
+            print(f"    sub-questions: {' | '.join(retriever.last['sub_questions'])}")
 
         print(f"    retrieval: {'-' if r_ok is None else ('OK' if r_ok else 'MISS')} | "
               f"answer: {'OK' if a_ok else 'WRONG'} | {error} | language: {'OK' if l_ok else 'WRONG'}")
@@ -179,9 +224,13 @@ def main():
             "Answer OK (auto)": "Yes" if a_ok else "No",
             "Language OK (auto)": "Yes" if l_ok else "No",
             "Error type (auto)": error,
+            "Seconds": round(time.perf_counter() - t0, 2), "Retrieval seconds": round(t_retrieval, 3),
+            "Sub-questions": " | ".join(retriever.last.get("sub_questions", [])),
         })
 
-    out = f"results_cs{size}_ov{overlap}_k{top_k}"
+    out = f"results_cs{size}_ov{overlap}_k{top_k}" + ("" if chunker == "fixed" else f"_{chunker}") + pipeline_tag(settings)
+    if args.language_guard:
+        out += f"_lg{args.language_guard}"
     if args.prompt_version:
         out += f"_{args.prompt_version}"
     if args.ids:
@@ -197,7 +246,12 @@ def main():
     retr = [r for r in rows if r["Retrieval OK"] != "-"]
     summary = {
         "questions_file": args.questions, "questions": len(rows),
-        "chunk_size": size, "overlap": overlap, "top_k": top_k, "prompt_version": settings["prompt_version"],
+        "chunk_size": size, "overlap": overlap, "chunker": chunker, "top_k": top_k,
+        "prompt_version": settings["prompt_version"], "language_guard": settings["language_guard"],
+        "retrieval": settings.get("retrieval", "vector"), "rerank": bool(settings.get("rerank")),
+        "decompose": bool(settings.get("decompose")),
+        "avg_seconds": round(sum(r["Seconds"] for r in rows) / len(rows), 2),
+        "avg_retrieval_seconds": round(sum(r["Retrieval seconds"] for r in rows) / len(rows), 3),
         "retrieval_ok": f"{sum(r['Retrieval OK'] == 'Yes' for r in retr)}/{len(retr)}",
         "answer_ok": f"{sum(r['Answer OK (auto)'] == 'Yes' for r in rows)}/{len(rows)}",
         "retrieval_errors": sum(r["Error type (auto)"] == "Retrieval" for r in rows),
@@ -212,7 +266,7 @@ def main():
     log.write_json("summary.json", summary)
 
     print("\n================ SUMMARY ================")
-    print(f"Settings      : chunk_size={size}, overlap={overlap}, top_k={top_k}, "
+    print(f"Settings      : chunker={chunker}, chunk_size={size}, overlap={overlap}, top_k={top_k}, "
           f"prompt={settings['prompt_version']}, llm={settings['llm_model']}, temperature={settings['temperature']}")
     print(f"Questions     : {args.questions} ({len(rows)})")
     print(f"Retrieval OK  : {summary['retrieval_ok']}")
@@ -221,6 +275,7 @@ def main():
     print(f"Generation err: {summary['generation_errors']}")
     print(f"Language OK   : {summary['language_ok']}  (wrong: {summary['wrong_language_ids'] or 'none'})")
     print(f"Answers by type: " + ", ".join(f"{t} {v}" for t, v in summary["by_type"].items()))
+    print(f"Time / question: {summary['avg_seconds']} s (retrieval {summary['avg_retrieval_seconds']} s)")
     print(f"Saved details : {out}  and  {log.dir}/")
     print("Note: the auto-check only looks for key words, so read each answer and correct the sheet if needed.")
 

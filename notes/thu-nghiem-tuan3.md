@@ -1,0 +1,101 @@
+# Thử nghiệm tuần 3: chunking, truy xuất, phần trả lời
+
+Cách làm cả tuần:
+- **Bộ dev** (`eval/dev.jsonl`, 21 câu: 12 direct, 6 multi, 3 not_in_docs) dùng để thử và chỉnh.
+- **Bộ test** (`eval/test.jsonl`, 10 câu trên các trang chưa có trong bộ dev, 5 câu tiếng Việt, 2 câu not_in_docs) chỉ chạy **một lần** ở cuối cho baseline và cấu hình mới; không chỉnh gì sau khi xem số.
+- **Mỗi thí nghiệm đổi một thứ** so với baseline, giả thuyết ghi trước khi chạy (`experiments.yaml`, `experiments_answer.yaml`).
+- Mọi thí nghiệm chạy bằng `run_experiments.py`; mỗi lần chạy có log đầy đủ trong `runs/`.
+
+Lưu ý khi đọc số: bộ dev có 18 câu có nguồn, nên **một câu = 0.056** ở các chỉ số truy xuất và **một câu = 0.048** ở tỷ lệ trả lời đúng (21 câu). Chênh lệch nhỏ hơn một câu là nhiễu.
+
+## 1. Baseline (ngày 1)
+
+Prompt v2, chunk fixed 500/50, top_k 4, vector, `qwen2.5:7b`, temperature 0. Chạy 2 lần (`runs/2026-12-14_12-01-38`, `12-24-36`; báo cáo `runs/2026-12-14_12-43-52`): **hai lần ra cùng số**.
+
+| Chỉ số | Giá trị |
+|---|---|
+| Truy xuất: hit@1 · hit@4 · recall@4 · MRR · precision@4 | 0.778 · 0.944 · 0.944 · 0.861 · 0.542 |
+| Trả lời đúng (từ khoá) | 17/21 = 0.810 (direct 12/12, multi 2/6, not_in_docs 3/3); sai 6, 18, 19, 21 |
+| Giám khảo zero-shot: correct · faithful | 0.857 · 0.88 (faithful dao động 0.857–0.905 giữa 2 lần) |
+| Trả lời đúng ngôn ngữ của câu hỏi | **11/21 = 0.524** |
+| Thời gian | khoảng 20 s/câu |
+
+Baseline dev cao hơn golden set tuần 2 (hit@1 0.778 so với 0.611) vì bộ dev thêm trang `alt` cho câu 3, 11, 13, 15 (đã được LM duyệt), không phải vì hệ thống đổi.
+
+## 2. Chunking (ngày 3)
+
+Bảng đầy đủ: `results/experiments.md` (9 thí nghiệm, chỉ đo truy xuất). Chi tiết: `notes/tuan3-chunking-truy-xuat.md`.
+
+| Thí nghiệm | Số chunk | hit@1 | hit@4 | MRR | recall@4 | Kết luận |
+|---|---|---|---|---|---|---|
+| **baseline fixed 500/50** | 974 | 0.778 | 0.944 | **0.861** | 0.944 | **Giữ** |
+| overlap 100 | 1056 | 0.833 | 0.889 | 0.861 | 0.861 | Không giữ: hit@1 +1 câu nhưng hit@4 và recall −1 câu |
+| fixed 800/80 | 649 | 0.778 | 1.000 | 0.856 | 0.944 | Không giữ: +1 câu ở hit@4 nhưng context dài hơn 1.5 lần |
+| recursive 500/300/800 | 1098 / 1880 / 691 | 0.778 | 0.889–0.944 | 0.833–0.852 | 0.861–0.917 | Không giữ: không hơn fixed cùng cỡ |
+| overlap 0 | 915 | 0.778 | 0.889 | 0.833 | 0.861 | Không giữ |
+| fixed 1200/120 | 459 | 0.667 | 0.944 | 0.796 | 0.889 | Không giữ: chunk to làm hit@1 giảm |
+| fixed 300/30 | 1553 | 0.667 | 0.889 | 0.755 | 0.861 | Không giữ: tệ nhất bảng |
+
+**Chọn: giữ fixed 500/50.** Không cách chia nào hơn baseline quá một câu ở MRR; những cách hơn một câu ở một chỉ số lại kém một câu ở chỉ số khác. Vì cách chia tốt nhất chính là baseline, không chạy lại bước "full có giám khảo" cho cách chia (số giống mục 1).
+
+## 3. Truy xuất (ngày 4)
+
+Bảng đầy đủ: `results/retrieval_methods_cs500_ov50_dev.md` (`compare_retrieval.py --best`).
+
+| Cách | hit@1 | hit@4 | recall@4 | MRR | precision@4 | ms/câu | Kết luận |
+|---|---|---|---|---|---|---|---|
+| vector (baseline) | 0.778 | 0.944 | 0.944 | 0.861 | 0.542 | 2144 | |
+| BM25 | 0.778 | 0.944 | 0.833 | 0.833 | 0.417 | 4 | Không dùng một mình: câu multi chỉ còn một nguồn |
+| hybrid (RRF k = 60) | 0.889 | 1.000 | 0.944 | 0.944 | 0.528 | 2148 | Ứng viên rẻ |
+| vector + rerank | **1.000** | 1.000 | 0.972 | **1.000** | 0.653 | 14378 | Ứng viên tốt nhất, chậm thêm khoảng 12 s/câu |
+| hybrid + rerank | 1.000 | 1.000 | 0.972 | 1.000 | 0.667 | 13763 | Giống vector + rerank |
+
+top_k (vector): k = 6 lên hit@6 1.0 nhưng precision giảm từ 0.542 xuống 0.463; giữ k = 4. Câu 21 (cần NIST và FTC) không cách nào lấy được trang FTC: đoạn FTC không có trong top-20 ứng viên của cả vector lẫn BM25, nên rerank cũng không cứu được.
+
+Kết luận truy xuất mới là về **tìm kiếm**; rerank và hybrid chỉ được giữ nếu câu trả lời cũng tốt lên (mục 4).
+
+## 4. Phần trả lời (ngày 5)
+
+Chạy: `python run_experiments.py --file experiments_answer.yaml --only baseline language_guard prompt_v5 decompose rerank hybrid`
+Kết quả tự động: `results/experiments_answer.md`. Mỗi thí nghiệm = baseline v2 + **một** thay đổi:
+
+| Thí nghiệm | Thay đổi | Đúng (từ khoá) | Judge correct | Judge faithful | Ngôn ngữ | Multi đúng | Multi recall@4 | s/câu | Giữ? |
+|---|---|---|---|---|---|---|---|---|---|
+| baseline | prompt v2 | | | | | | | | |
+| language_guard | code ghi ngôn ngữ + hỏi lại | | | | | | | | |
+| prompt_v5 | prompt v5 | | | | | | | | |
+| decompose | tách câu hỏi | | | | | | | | |
+| rerank | vector + rerank | | | | | | | | |
+| hybrid | hybrid | | | | | | | | |
+
+*(Điền từ `results/experiments_answer.md` sau khi chạy.)*
+
+Những gì đã làm cho ngày 5:
+- **`prompts/prompt_v5.txt`**: viết lại từ v4, bỏ hết tên riêng, số liệu và chủ đề của bộ dev / test (không còn DPR, BLEU, RFC 1918, /26...). Ba ví dụ few-shot tự đặt về thư viện, thuê xe đạp, công thức nấu ăn. Quy tắc mới: đọc hết các đoạn; trả lời mọi phần có trong tài liệu; chỉ nói "tài liệu không đề cập" một phần sau khi đã kiểm tra mọi đoạn và không bao giờ nói thiếu điều vừa nói (lỗi câu 7, 8 tuần 2); không gắn trích dẫn sau câu "không biết" (lỗi câu 6). v5 không chứa dòng `Answer language:` nên **tách được** với kiểm tra ngôn ngữ.
+- **Kiểm tra ngôn ngữ bằng code** có công tắc riêng: `language_guard: auto | on | off` (`config.yaml`, `--language-guard`). Bật thì code ghi ngôn ngữ cần trả lời cạnh câu hỏi, hỏi lại một lần nếu câu trả lời sai ngôn ngữ hoặc có chữ Trung.
+- **Tách câu hỏi** (`decompose: true`, `prompts/decompose_v1.txt`): LLM tách câu hỏi thành tối đa 3 câu con tự đủ nghĩa (trả về JSON theo schema); câu một ý giữ nguyên. Mỗi câu con được tìm riêng, rồi gộp lần lượt (hạng 1 của mỗi câu con, rồi hạng 2...) cho tới đủ top_k, nên context **không dài hơn** baseline. Câu con được ghi vào log và cột "Sub-questions" của CSV.
+- **Rerank, hybrid, BM25 vào luồng chính** (`query.Retriever`): `retrieval`, `rerank`, `rerank_candidates` trong `config.yaml`; dùng chung cho `query.py`, trang web, `evaluate.py`, `eval_retrieval.py`.
+- **Chấm tay khi giám khảo và từ khoá khác nhau**: `results/report.md` của mỗi lần chạy có bảng "Keyword check and judge disagree"; ghi kết quả chấm tay vào nhật ký.
+- **Thời gian mỗi câu**: `evaluate.py` ghi thời gian trả lời và thời gian truy xuất của từng câu; bảng thí nghiệm có cột s/câu.
+
+## 5. Gộp cấu hình và bộ test (ngày 6)
+
+1. Sửa thí nghiệm `combined` trong `experiments_answer.yaml` cho đúng các thay đổi "Giữ" ở mục 4, rồi chạy (2 lần trên bộ dev):
+   `python run_experiments.py --file experiments_answer.yaml --only combined`
+2. Chạy bộ test **một lần**: `python run_experiments.py --file experiments_answer.yaml --only test_baseline test_combined`
+
+| Cấu hình | Bộ | Đúng (từ khoá) | Judge correct | Judge faithful | Ngôn ngữ | s/câu |
+|---|---|---|---|---|---|---|
+| baseline | dev | | | | | |
+| combined (2 lần) | dev | | | | | |
+| baseline | test | | | | | |
+| combined | test | | | | | |
+
+*(Điền sau khi chạy.)*
+
+## 6. Khuyến nghị cấu hình
+
+*(Viết sau mục 5.)* Cân nhắc khi chọn:
+- **Chất lượng:** chỉ giữ thay đổi hơn baseline ít nhất một câu và không làm hỏng câu nào khác, và vẫn tốt hơn trên bộ test.
+- **Độ trễ:** rerank thêm khoảng 12 s/câu trên CPU (baseline khoảng 20 s/câu). Với mini project chạy trên máy cá nhân, hybrid là lựa chọn nếu câu trả lời tốt gần bằng rerank.
+- **Chi phí:** mọi thứ chạy trên máy, không tốn tiền API; chi phí là thời gian và bộ nhớ (reranker khoảng 2,3 GB).
