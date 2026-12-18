@@ -51,11 +51,10 @@ experiments:
   # ---------------- Ngày 6: gộp các thay đổi "Giữ" (sửa danh sách này theo kết quả ngày 5) ----------------
   - name: combined
     rerank: true
-    decompose: true
     prompt_version: v5
     language_guard: "on"
     repeat: 2
-    hypothesis: "Gộp các thay đổi có lợi: tỷ lệ đúng >= thay đổi tốt nhất ở trên; cần đo lại vì các thay đổi có thể chồng lấn (ví dụ decompose và rerank cùng sửa câu 21)."
+    hypothesis: "Gộp 3 thay đổi 'Giữ' của ngày 5 (language_guard, prompt_v5, rerank; decompose và hybrid 'Không giữ'): ngôn ngữ 1.000 nhờ guard/v5, câu 6 đúng nhờ rerank (lấy được đoạn 15,000 THB); câu 21 vẫn sai vì không có đoạn FTC; tỷ lệ đúng >= từng thay đổi riêng, nhưng phải đo lại vì v5 và guard cùng sửa lỗi ngôn ngữ."
 
   # ---------------- Ngày 6: bộ test, chạy MỘT lần mỗi cấu hình, không chỉnh sau khi xem số ----------------
   - name: test_baseline
@@ -64,7 +63,6 @@ experiments:
   - name: test_combined
     questions: eval/test.jsonl
     rerank: true
-    decompose: true
     prompt_version: v5
     language_guard: "on"
     hypothesis: "Nếu cải tiến là thật (không học tủ bộ dev), combined cũng tốt hơn baseline trên bộ test."

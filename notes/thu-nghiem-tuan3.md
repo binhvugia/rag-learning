@@ -56,19 +56,32 @@ Kết luận truy xuất mới là về **tìm kiếm**; rerank và hybrid chỉ
 
 ## 4. Phần trả lời (ngày 5)
 
-Chạy: `python run_experiments.py --file experiments_answer.yaml --only baseline language_guard prompt_v5 decompose rerank hybrid`
-Kết quả tự động: `results/experiments_answer.md`. Mỗi thí nghiệm = baseline v2 + **một** thay đổi:
+Chạy: `python run_experiments.py --file experiments_answer.yaml --only baseline language_guard prompt_v5 decompose rerank hybrid --ids 1 3 6 7 8 18 19 21`
+Mỗi thí nghiệm = baseline v2 + **một** thay đổi.
 
-| Thí nghiệm | Thay đổi | Đúng (từ khoá) | Judge correct | Judge faithful | Ngôn ngữ | Multi đúng | Multi recall@4 | s/câu | Giữ? |
-|---|---|---|---|---|---|---|---|---|---|
-| baseline | prompt v2 | | | | | | | | |
-| language_guard | code ghi ngôn ngữ + hỏi lại | | | | | | | | |
-| prompt_v5 | prompt v5 | | | | | | | | |
-| decompose | tách câu hỏi | | | | | | | | |
-| rerank | vector + rerank | | | | | | | | |
-| hybrid | hybrid | | | | | | | | |
+Chạy ngày 18/12 ở **chế độ nhanh**: 8 câu khó của bộ dev (6 câu multi 6, 7, 8, 18, 19, 21 và câu 1 tiếng Anh, câu 3 tiếng Việt), 1 lần, giám khảo zero-shot. 12 câu direct còn lại đã đúng hết ở baseline. Với 8 câu, **một câu = 0.125**; multi có 6 câu, một câu = 0.167.
 
-*(Điền từ `results/experiments_answer.md` sau khi chạy.)*
+| Thí nghiệm | Thay đổi | Đúng (từ khoá) | Judge correct | Judge faithful | Ngôn ngữ | Multi đúng | Multi recall@4 | MRR | Câu sai | Giữ? |
+|---|---|---|---|---|---|---|---|---|---|---|
+| baseline | prompt v2 | 0.500 | 0.500 | 1.000 | 0.375 | 0.333 | 0.833 | 0.875 | 6 18 19 21 | |
+| language_guard | code ghi ngôn ngữ + hỏi lại | 0.625 | **1.000** | 0.875 | **1.000** | 0.500 | 0.833 | 0.875 | 6 19 21 | **Giữ** |
+| prompt_v5 | prompt v5 | 0.625 | 0.875 | 0.875 | **1.000** | 0.500 | 0.833 | 0.875 | 6 19 21 | **Giữ** |
+| rerank | vector + rerank | 0.625 | 0.875 | 0.750 | 0.375 | 0.500 | **0.917** | **1.000** | 18 19 21 | **Giữ** |
+| decompose | tách câu hỏi | 0.375 | 0.875 | 0.500 | 0.375 | 0.167 | 0.750 | 0.875 | 6 7 18 19 21 | Không giữ |
+| hybrid | hybrid | 0.375 | 0.500 | 0.625 | 0.375 | 0.167 | 0.833 | 1.000 | 6 7 18 19 21 | Không giữ |
+
+Bảng tự động: `results/experiments_answer.md`; log: `runs/2026-12-18_02-55-45` (baseline) đến `runs/2026-12-18_03-19-09` (hybrid).
+
+**Kết luận từng thay đổi:**
+- **Lỗi lớn nhất của baseline v2 là sai ngôn ngữ** (chỉ 3/8 câu đúng ngôn ngữ: câu 18 trả lời bằng tiếng Trung; câu 1, 8, 19 trả lời bằng tiếng Việt và câu 21 trộn Anh–Việt, dù đều là câu hỏi tiếng Anh). Từ khoá tiếng Anh không có trong câu trả lời tiếng Việt, nên điểm "Đúng" của mọi thí nghiệm không sửa ngôn ngữ bị kéo xuống.
+- **language_guard: Giữ.** Ngôn ngữ 0.375 → 1.000, judge correct 0.500 → 1.000. Sửa ngôn ngữ bằng code chắc chắn hơn bằng prompt, vì code kiểm tra và hỏi lại.
+- **prompt_v5: Giữ.** Riêng prompt cũng sửa được ngôn ngữ (1.000) nhưng **không sửa được câu 6** (vẫn "I don't know" dù có đoạn "2 times"): quy tắc "trả lời mọi phần có trong tài liệu" chưa đủ với model 7B.
+- **rerank: Giữ.** Là thay đổi duy nhất **sửa được câu 6**: đưa đoạn "15,000 THB" vào top-4, câu trả lời đủ cả hai ý. Multi recall 0.833 → 0.917, MRR 1.000. Câu sai còn lại (18, 19, 21) là lỗi ngôn ngữ vì thí nghiệm này chạy với v2, không bật guard.
+- **decompose: Không giữ.** Có tác dụng đúng như giả thuyết ở câu 21: lần đầu tiên lấy được đoạn FTC (`ftc_data_breach_response`). Nhưng câu con thứ hai của câu 7 mất chủ ngữ ("When do the contributions start?" không còn chữ Northwind), nên lấy nhầm đoạn OSHA và trả lời "không biết": multi recall giảm 0.833 → 0.750. Cần sửa `decompose_v1.txt` để câu con luôn giữ chủ ngữ, rồi đo lại (tuần sau).
+- **hybrid: Không giữ.** MRR 1.000 nhưng câu trả lời không tốt hơn baseline (câu 7 sai thêm), faithful giảm.
+- **Thời gian (s/câu) chưa so được:** baseline chạy đầu tiên nên gồm cả thời gian nạp model (35 s/câu); các dòng sau 12–27 s/câu. Truy xuất: vector khoảng 2 s/câu, rerank và decompose khoảng 10 s/câu.
+
+**Chấm tay các câu từ khoá và giám khảo khác nhau:** xem bảng "Keyword check and judge disagree" trong `report.md` của từng lần chạy (trong thư mục log). Phần lớn chênh lệch là câu trả lời đúng ý nhưng sai ngôn ngữ: từ khoá chấm sai, giám khảo chấm đúng.
 
 Những gì đã làm cho ngày 5:
 - **`prompts/prompt_v5.txt`**: viết lại từ v4, bỏ hết tên riêng, số liệu và chủ đề của bộ dev / test (không còn DPR, BLEU, RFC 1918, /26...). Ba ví dụ few-shot tự đặt về thư viện, thuê xe đạp, công thức nấu ăn. Quy tắc mới: đọc hết các đoạn; trả lời mọi phần có trong tài liệu; chỉ nói "tài liệu không đề cập" một phần sau khi đã kiểm tra mọi đoạn và không bao giờ nói thiếu điều vừa nói (lỗi câu 7, 8 tuần 2); không gắn trích dẫn sau câu "không biết" (lỗi câu 6). v5 không chứa dòng `Answer language:` nên **tách được** với kiểm tra ngôn ngữ.
@@ -80,8 +93,8 @@ Những gì đã làm cho ngày 5:
 
 ## 5. Gộp cấu hình và bộ test (ngày 6)
 
-1. Sửa thí nghiệm `combined` trong `experiments_answer.yaml` cho đúng các thay đổi "Giữ" ở mục 4, rồi chạy (2 lần trên bộ dev):
-   `python run_experiments.py --file experiments_answer.yaml --only combined`
+1. `combined` = language_guard on + prompt v5 + rerank (3 thay đổi "Giữ" ở mục 4), chạy trên bộ dev:
+   `python run_experiments.py --file experiments_answer.yaml --only combined --ids 1 3 6 7 8 18 19 21 --repeat 2`
 2. Chạy bộ test **một lần**: `python run_experiments.py --file experiments_answer.yaml --only test_baseline test_combined`
 
 | Cấu hình | Bộ | Đúng (từ khoá) | Judge correct | Judge faithful | Ngôn ngữ | s/câu |

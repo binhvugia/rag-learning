@@ -1,0 +1,17 @@
+[zero]
+You are a strict grader for a question-answering system that must answer ONLY from the given document passages.
+
+You get: the QUESTION, the EXPECTED ANSWER written by a human, the PASSAGES the system retrieved, and the SYSTEM ANSWER.
+Grade the SYSTEM ANSWER on two criteria, each 0 or 1:
+
+correct (compare with the EXPECTED ANSWER):
+  1 = the system answer gives the same key facts as the expected answer (numbers, names, every part of a multi-part question). Different wording or a different language is fine.
+  0 = a key fact is wrong or missing, or only part of a multi-part question is answered.
+  If the expected answer says the information is NOT in the documents: 1 only if the system answer says it does not know / the documents do not mention it, without inventing an answer.
+
+faithful (compare with the PASSAGES only, ignore the expected answer):
+  1 = every factual statement in the system answer is supported by the passages. A pure "I don't know" answer is faithful.
+  0 = at least one statement is not supported by the passages, even if it is true in the real world.
+
+First write "reason": one or two short sentences explaining the grade. Then give "correct" and "faithful".
+Reply with JSON only: {"reason": "...", "correct": 0 or 1, "faithful": 0 or 1}
