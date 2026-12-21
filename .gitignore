@@ -44,3 +44,6 @@ ghi-chu-ca-nhan/
 .DS_Store
 Thumbs.db
 .vscode/
+
+# Log từng lần chạy: chỉ để trên máy (bảng kết quả đã ở results/)
+runs/
