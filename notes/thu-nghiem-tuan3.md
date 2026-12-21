@@ -114,7 +114,7 @@ Nhận xét:
 
 ## 6. Khuyến nghị cấu hình
 
-**Dùng cấu hình mới làm mặc định** (`config.yaml` đã đổi): prompt v5, `language_guard: on`, `rerank: true`.
+**Ứng viên:** prompt v5, `language_guard: on`, `rerank: true`. **Chưa đổi `config.yaml`** (đã trả về mặc định cũ theo nhận xét LM): chỉ đổi sau khi đo đủ 21 câu dev (mục 7).
 
 | | Baseline v2 | Cấu hình mới | Đánh đổi |
 |---|---|---|---|
@@ -128,3 +128,15 @@ Cho mini project chạy trên máy cá nhân, chất lượng và đúng ngôn n
 1. Sửa `prompts/decompose_v1.txt` để câu con luôn giữ chủ ngữ (lỗi câu 7), rồi đo lại decompose: đây là cách duy nhất đã lấy được đoạn FTC cho câu 21.
 2. Chấm tay câu test 103 và các câu giám khảo và từ khoá lệch nhau.
 3. Thêm câu multi và câu not_in_docs vào bộ dev (hiện 6 và 3 câu), vì đây là nơi hệ thống sai.
+
+## 7. Nhận xét của LM (21/12) và việc đầu tuần 4
+
+| Nhận xét | Đã sửa / sẽ làm |
+|---|---|
+| Chọn cấu hình chỉ dựa trên 8 câu khó; 12 câu direct và 3 câu not_in_docs chưa chạy với v5 dù v5 đổi quy tắc "không biết"; đổi `config.yaml` trước khi có số 21 câu | Trả `config.yaml` về mặc định cũ (v4, `language_guard: auto`, `rerank: false`). Thêm 4 thí nghiệm đủ 21 câu: `full_baseline`, `full_v5`, `full_guard_v5`, `full_combined` (`experiments_answer.yaml`) |
+| Chưa tách được phần cải thiện của rerank với phần sửa ngôn ngữ; rerank được giữ nhờ một câu (câu 6), +10 s/câu | `full_guard_v5` = cấu hình gộp không rerank. Chênh lệch giữa `full_combined` và `full_guard_v5` là phần của rerank; chỉ giữ rerank nếu hơn ít nhất 2 câu và không làm hỏng câu nào |
+| Chỉ số "Ngôn ngữ" dùng chính hàm `language_ok` của guard, nên guard đạt 1.000 là đương nhiên; câu hỏi tiếng Việt gõ không dấu bị coi là tiếng Anh | Thêm kiểm tra ngôn ngữ độc lập bằng LLM (`eval_generation.judge_language`, cột "Ngôn ngữ (LLM)" trong bảng thí nghiệm). `answer_language` nhận được tiếng Việt không dấu (từ 2 từ thông dụng trở lên) |
+| Baseline trượt từ khoá vì trả lời tiếng Việt; câu test 103 đúng ý nhưng thiếu từ khoá | Ghi chú: điểm theo từ khoá thiên vị câu trả lời đúng ngôn ngữ; dùng giám khảo và chấm tay làm chỉ số chính. Sửa từ khoá của bộ test cần LM duyệt (sheet "Bộ test tuần 3") |
+| Sheet tuần 3 (nhật ký, cấu hình baseline, sửa nhãn dev, bộ test) còn trống; bộ test chạy trước khi LM duyệt | Đã chuẩn bị nội dung cho 4 sheet; điền vào SharePoint để LM duyệt |
+| Commit gom hàng trăm file log `runs/` | `runs/` đưa vào `.gitignore` và bỏ khỏi git; bảng kết quả vẫn ở `results/`. Tách commit code, cấu hình và kết quả |
+

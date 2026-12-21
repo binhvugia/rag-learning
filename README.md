@@ -188,7 +188,7 @@ Kết quả trên **bộ test** (10 câu):
 | Cấu hình | Đúng (từ khoá) | Giám khảo correct | Ngôn ngữ đúng | hit@1 | MRR | s/câu |
 |---|---|---|---|---|---|---|
 | Baseline: prompt v2, vector, 500/50, k 4 | 0.60 | 0.85 | 0.80 | 0.50 | 0.67 | 15 |
-| **Cấu hình mới (mặc định)**: prompt v5 + kiểm tra ngôn ngữ bằng code + rerank | **0.80** | **0.90** | **1.00** | **0.88** | **0.94** | 25 |
+| **Cấu hình ứng viên** (chưa là mặc định, chờ đo đủ 21 câu dev): prompt v5 + kiểm tra ngôn ngữ bằng code + rerank | **0.80** | **0.90** | **1.00** | **0.88** | **0.94** | 25 |
 
 Giữ chunk fixed 500/50 (không cách chia nào hơn quá một câu). Không giữ hybrid và tách câu hỏi (chưa tốt hơn trên câu trả lời). Chi tiết, bảng từng thí nghiệm và lý do: [notes/thu-nghiem-tuan3.md](notes/thu-nghiem-tuan3.md). Rerank cần `sentence-transformers` và tải model khoảng 2,3 GB lần đầu; muốn nhanh hơn đặt `rerank: false` trong `config.yaml`.
 
