@@ -93,22 +93,38 @@ Những gì đã làm cho ngày 5:
 
 ## 5. Gộp cấu hình và bộ test (ngày 6)
 
-1. `combined` = language_guard on + prompt v5 + rerank (3 thay đổi "Giữ" ở mục 4), chạy trên bộ dev:
-   `python run_experiments.py --file experiments_answer.yaml --only combined --ids 1 3 6 7 8 18 19 21 --repeat 2`
-2. Chạy bộ test **một lần**: `python run_experiments.py --file experiments_answer.yaml --only test_baseline test_combined`
+**Cấu hình mới (`combined`)** = language_guard on + prompt v5 + rerank (`BAAI/bge-reranker-v2-m3`, 20 ứng viên); giữ chunk fixed 500/50, top_k 4, vector, không tách câu hỏi.
 
-| Cấu hình | Bộ | Đúng (từ khoá) | Judge correct | Judge faithful | Ngôn ngữ | s/câu |
-|---|---|---|---|---|---|---|
-| baseline | dev | | | | | |
-| combined (2 lần) | dev | | | | | |
-| baseline | test | | | | | |
-| combined | test | | | | | |
+Lệnh: `python run_experiments.py --file experiments_answer.yaml --only combined test_baseline test_combined --ids 1 3 6 7 8 18 19 21 --repeat 2` (18/12). Log: `runs/2026-12-18_12-02-55` (combined), `12-12-00` (test baseline), `12-23-58` (test combined).
 
-*(Điền sau khi chạy.)*
+| Cấu hình | Bộ | Đúng (từ khoá) | Judge correct | Judge faithful | Ngôn ngữ | Multi đúng | hit@1 | MRR | s/câu | Câu sai |
+|---|---|---|---|---|---|---|---|---|---|---|
+| baseline v2 | dev (8 câu khó) | 0.500 | 0.500 | 1.000 | 0.375 | 0.333 | 0.875 | 0.875 | 35* | 6 18 19 21 |
+| **combined** (2 lần) | dev (8 câu khó) | **0.750** | 0.688 (0.625–0.750) | **1.000** | **1.000** | **0.667** | **1.000** | **1.000** | 28 | 19 21 |
+| baseline v2 | **test** (10 câu) | 0.600 | 0.850 | 0.950 | 0.800 | 0.500 | 0.500 | 0.667 | 15 | 102 103 104 108 |
+| **combined** | **test** (10 câu) | **0.800** | **0.900** | 0.950 | **1.000** | **1.000** | **0.875** | **0.938** | 25 | 103 108 |
+
+\* Baseline chạy đầu tiên nên gồm cả thời gian nạp model; so thời gian bằng hai dòng bộ test: 15 → 25 s/câu.
+
+Nhận xét:
+- **Trên bộ test (chưa dùng để chỉnh), cấu hình mới tốt hơn baseline ở mọi chỉ số chất lượng**: đúng theo từ khoá 0.6 → 0.8, giám khảo 0.85 → 0.90, ngôn ngữ 0.8 → 1.0, câu multi 1/2 → 2/2, hit@1 0.5 → 0.875, MRR 0.667 → 0.938. Vậy cải tiến không phải do học tủ bộ dev.
+- **Gộp không cộng dồn hoàn toàn trên bộ dev**: giám khảo cho combined 0.688, thấp hơn language_guard một mình (1.000). Lý do: câu 7 trả lời ngắn hơn (chỉ "after the probation period", bỏ ý "the month after"), và giám khảo dao động 0.125 giữa 2 lần chạy (một câu). Chấm theo từ khoá thì combined tốt nhất (0.750). Đây là lý do phải đo lại khi gộp chứ không cộng điểm của từng thay đổi.
+- **Câu còn sai:** dev 19 (thiếu điều kiện 1.250 giờ, 75 dặm) và 21 (không lấy được đoạn FTC; chỉ decompose lấy được, nhưng decompose chưa giữ). Test 103 (câu trả lời đúng ý "không tắt máy" nhưng từ khoá không khớp: cần chấm tay) và 108 (câu tiếng Việt về mã hoá dữ liệu: câu trả lời không nói "mã hoá").
+- **Bộ test đã chạy 2 lần** (do `--repeat 2` áp dụng cho cả lệnh) thay vì 1 như kế hoạch. Không chỉnh gì sau khi xem số; 2 lần cho cùng điểm theo từ khoá, giám khảo lệch 0.1 ở baseline.
 
 ## 6. Khuyến nghị cấu hình
 
-*(Viết sau mục 5.)* Cân nhắc khi chọn:
-- **Chất lượng:** chỉ giữ thay đổi hơn baseline ít nhất một câu và không làm hỏng câu nào khác, và vẫn tốt hơn trên bộ test.
-- **Độ trễ:** rerank thêm khoảng 12 s/câu trên CPU (baseline khoảng 20 s/câu). Với mini project chạy trên máy cá nhân, hybrid là lựa chọn nếu câu trả lời tốt gần bằng rerank.
-- **Chi phí:** mọi thứ chạy trên máy, không tốn tiền API; chi phí là thời gian và bộ nhớ (reranker khoảng 2,3 GB).
+**Dùng cấu hình mới làm mặc định** (`config.yaml` đã đổi): prompt v5, `language_guard: on`, `rerank: true`.
+
+| | Baseline v2 | Cấu hình mới | Đánh đổi |
+|---|---|---|---|
+| Chất lượng (bộ test) | 0.60 đúng, ngôn ngữ 0.80 | 0.80 đúng, ngôn ngữ 1.00 | Tốt hơn rõ (2 câu / 10) |
+| Độ trễ | khoảng 15 s/câu | khoảng 25 s/câu | +10 s, gần hết do reranker trên CPU |
+| Chi phí | không | không (chạy trên máy) | Reranker cần thêm khoảng 2,3 GB bộ nhớ / ổ đĩa |
+
+Cho mini project chạy trên máy cá nhân, chất lượng và đúng ngôn ngữ quan trọng hơn 10 giây, nên chọn cấu hình mới. Nếu cần nhanh hơn: tắt rerank (`rerank: false`) vẫn giữ được phần sửa ngôn ngữ (guard + v5); hoặc giảm `rerank_candidates` xuống 10 (cần đo lại).
+
+**Việc cho tuần sau:**
+1. Sửa `prompts/decompose_v1.txt` để câu con luôn giữ chủ ngữ (lỗi câu 7), rồi đo lại decompose: đây là cách duy nhất đã lấy được đoạn FTC cho câu 21.
+2. Chấm tay câu test 103 và các câu giám khảo và từ khoá lệch nhau.
+3. Thêm câu multi và câu not_in_docs vào bộ dev (hiện 6 và 3 câu), vì đây là nơi hệ thống sai.

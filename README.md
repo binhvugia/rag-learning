@@ -173,6 +173,25 @@ Giải thích từng bước của luồng RAG: [notes/so-do-luong-rag.md](notes
 
 ## Kết quả đánh giá
 
+### Tuần 3: chọn cấu hình bằng thí nghiệm
+
+Thí nghiệm "mỗi lần đổi một thứ" trên bộ dev (`eval/dev.jsonl`), rồi chạy bộ test (`eval/test.jsonl`, chưa dùng để chỉnh) cho baseline và cấu hình được chọn. Cách chạy:
+
+```bash
+python run_experiments.py                                   # chunking: experiments.yaml -> results/experiments.md
+python compare_retrieval.py --best                          # top_k, BM25, hybrid, rerank -> results/retrieval_methods_*.md
+python run_experiments.py --file experiments_answer.yaml    # phần trả lời: prompt, kiểm tra ngôn ngữ, tách câu hỏi, rerank, bộ test
+```
+
+Kết quả trên **bộ test** (10 câu):
+
+| Cấu hình | Đúng (từ khoá) | Giám khảo correct | Ngôn ngữ đúng | hit@1 | MRR | s/câu |
+|---|---|---|---|---|---|---|
+| Baseline: prompt v2, vector, 500/50, k 4 | 0.60 | 0.85 | 0.80 | 0.50 | 0.67 | 15 |
+| **Cấu hình mới (mặc định)**: prompt v5 + kiểm tra ngôn ngữ bằng code + rerank | **0.80** | **0.90** | **1.00** | **0.88** | **0.94** | 25 |
+
+Giữ chunk fixed 500/50 (không cách chia nào hơn quá một câu). Không giữ hybrid và tách câu hỏi (chưa tốt hơn trên câu trả lời). Chi tiết, bảng từng thí nghiệm và lý do: [notes/thu-nghiem-tuan3.md](notes/thu-nghiem-tuan3.md). Rerank cần `sentence-transformers` và tải model khoảng 2,3 GB lần đầu; muốn nhanh hơn đặt `rerank: false` trong `config.yaml`.
+
 ### Baseline tuần 2: golden set 21 câu
 
 Bộ câu hỏi kiểm thử `eval/questions.jsonl` (mỗi dòng một câu: câu hỏi, đáp án mong đợi, nguồn đúng gồm file + trang, loại câu, từ khoá chấm):

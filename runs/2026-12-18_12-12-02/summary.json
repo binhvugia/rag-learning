@@ -1,0 +1,30 @@
+{
+  "questions_file": "eval/test.jsonl",
+  "questions": 10,
+  "chunk_size": 500,
+  "overlap": 50,
+  "chunker": "fixed",
+  "top_k": 4,
+  "prompt_version": "v5",
+  "language_guard": "on",
+  "retrieval": "vector",
+  "rerank": true,
+  "decompose": false,
+  "avg_seconds": 27.44,
+  "avg_retrieval_seconds": 8.354,
+  "retrieval_ok": "8/8",
+  "answer_ok": "8/10",
+  "retrieval_errors": 0,
+  "generation_errors": 2,
+  "language_ok": "10/10",
+  "wrong_language_ids": [],
+  "wrong_ids": [
+    103,
+    108
+  ],
+  "by_type": {
+    "direct": "4/6",
+    "multi": "2/2",
+    "not_in_docs": "2/2"
+  }
+}

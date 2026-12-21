@@ -1,0 +1,119 @@
+{
+  "repeats": [
+    {
+      "repeat": 1,
+      "eval_run": "2026-12-18_11-51-05",
+      "answers_ok": 0.75,
+      "language_ok": 1.0,
+      "hit@1": 1.0,
+      "hit@k": 1.0,
+      "recall@k": 0.938,
+      "mrr": 1.0,
+      "precision@k": 0.719,
+      "multi_recall@k": 0.917,
+      "multi_answers_ok": 0.6666666666666666,
+      "seconds_per_question": 30.44,
+      "retrieval_seconds": 9.423,
+      "judge_zero_correct": 0.625,
+      "judge_zero_faithful": 1.0,
+      "judge_zero_agree_correct": 0.75,
+      "judge_zero_agree_faithful": 0.875
+    },
+    {
+      "repeat": 2,
+      "eval_run": "2026-12-18_11-57-53",
+      "answers_ok": 0.75,
+      "language_ok": 1.0,
+      "hit@1": 1.0,
+      "hit@k": 1.0,
+      "recall@k": 0.938,
+      "mrr": 1.0,
+      "precision@k": 0.719,
+      "multi_recall@k": 0.917,
+      "multi_answers_ok": 0.6666666666666666,
+      "seconds_per_question": 25.41,
+      "retrieval_seconds": 8.93,
+      "judge_zero_correct": 0.75,
+      "judge_zero_faithful": 1.0,
+      "judge_zero_agree_correct": 0.625,
+      "judge_zero_agree_faithful": 0.875
+    }
+  ],
+  "mean_min_max": {
+    "answers_ok": [
+      0.75,
+      0.75,
+      0.75
+    ],
+    "language_ok": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "hit@1": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "hit@k": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "recall@k": [
+      0.938,
+      0.938,
+      0.938
+    ],
+    "mrr": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "precision@k": [
+      0.719,
+      0.719,
+      0.719
+    ],
+    "multi_recall@k": [
+      0.917,
+      0.917,
+      0.917
+    ],
+    "multi_answers_ok": [
+      0.667,
+      0.667,
+      0.667
+    ],
+    "seconds_per_question": [
+      27.925,
+      25.41,
+      30.44
+    ],
+    "retrieval_seconds": [
+      9.177,
+      8.93,
+      9.423
+    ],
+    "judge_zero_correct": [
+      0.688,
+      0.625,
+      0.75
+    ],
+    "judge_zero_faithful": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "judge_zero_agree_correct": [
+      0.688,
+      0.625,
+      0.75
+    ],
+    "judge_zero_agree_faithful": [
+      0.875,
+      0.875,
+      0.875
+    ]
+  }
+}
