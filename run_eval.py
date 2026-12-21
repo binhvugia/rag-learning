@@ -139,6 +139,7 @@ def main():
         for mode, s in js.get("modes", {}).items():
             m[f"judge_{mode}_correct"] = ratio(s.get("correct_rate"))
             m[f"judge_{mode}_faithful"] = ratio(s.get("faithful_rate"))
+            m["judge_language_ok"] = ratio(s.get("language_rate"))
             m[f"judge_{mode}_agree_correct"] = ratio(s.get("agreement_correct"))
             m[f"judge_{mode}_agree_faithful"] = ratio(s.get("agreement_faithful"))
         m["_eval"], m["_retr"], m["_judge"] = es, rs, js

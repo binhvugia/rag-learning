@@ -48,6 +48,36 @@ class Judgment(BaseModel):
 SCHEMA = Judgment.model_json_schema()  # keys in this order: reason, correct, faithful
 
 
+class LanguageCheck(BaseModel):
+    question_language: str
+    answer_language: str
+    same: Literal[0, 1]
+
+
+LANGUAGE_SCHEMA = LanguageCheck.model_json_schema()
+LANGUAGE_PROMPT = (
+    "You check languages. Name the main language of the QUESTION and of the ANSWER (for example English, "
+    "Vietnamese, Chinese). same = 1 only if the whole answer is written in the language of the question; "
+    "names, numbers, codes and technical terms kept as they are do not count as another language. "
+    "same = 0 if the answer is in another language or mixes in sentences or words of another language "
+    "(for example Chinese characters). A Vietnamese question may be typed without accents: it is still "
+    "Vietnamese. Reply with JSON only.")
+
+
+def judge_language(question, answer, model):
+    """Week 3: a language check that does not use query.language_ok, the same code the language guard uses
+    (measuring the guard with its own function would always give 1.000). Returns 1 / 0, or None on error."""
+    for _ in range(MAX_RETRIES + 1):
+        raw = chat([{"role": "system", "content": LANGUAGE_PROMPT},
+                    {"role": "user", "content": f"QUESTION: {question}\nANSWER: {answer}"}],
+                   model=model, temperature=0, fmt=LANGUAGE_SCHEMA)
+        try:
+            return LanguageCheck.model_validate_json(raw).same
+        except ValidationError:
+            continue
+    return None
+
+
 # ---------- reading runs ----------
 
 def latest_evaluate_run():
@@ -176,6 +206,8 @@ def main():
                "Expected answer": r["expected_answer"], "Answer": r["answer"],
                "Human correct": human.get("correct", ""), "Human faithful": human.get("faithful", "")}
         extra = {}
+        lang_same = judge_language(r["question"], r["answer"], model)
+        row["Judge language OK"] = "-" if lang_same is None else lang_same
         for m in modes:
             t0 = time.perf_counter()
             j, raw, attempts, error = judge(prompts[m], r, model)
@@ -183,7 +215,8 @@ def main():
             res = {"id": r["id"], "correct": j.correct if j else None, "faithful": j.faithful if j else None,
                    "reason": j.reason if j else "", "attempts": attempts, "judge_error": error if not j else "",
                    "raw": raw if not j else "", "seconds": round(secs, 1),
-                   "human_correct": human.get("correct"), "human_faithful": human.get("faithful")}
+                   "human_correct": human.get("correct"), "human_faithful": human.get("faithful"),
+                   "language_same": lang_same}
             results[m].append(res)
             extra[m] = res
             row.update({f"{m}: correct": res["correct"] if j else "ERROR", f"{m}: faithful": res["faithful"] if j else "ERROR",
@@ -208,6 +241,9 @@ def main():
             "prompt": PROMPTS[m],
             "correct_rate": f"{sum(x['correct'] for x in ok)}/{len(ok)}",
             "faithful_rate": f"{sum(x['faithful'] for x in ok)}/{len(ok)}",
+            "language_rate": (f"{sum(x['language_same'] == 1 for x in res)}/"
+                              f"{sum(x['language_same'] is not None for x in res)}"),
+            "language_wrong_ids": [x["id"] for x in res if x["language_same"] == 0],
             "judge_errors": [x["id"] for x in res if x["correct"] is None],
             "retried_ids": [x["id"] for x in res if x["attempts"] > 1],
             "agreement_correct": None if ag_c[2] is None else f"{ag_c[0]}/{ag_c[1]} = {ag_c[2]:.0%}",

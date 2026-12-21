@@ -45,7 +45,7 @@ RETRIEVAL_COLUMNS = ["date", "name", "changed", "chunker", "chunk_size", "overla
 ANSWER_COLUMNS = ["date", "name", "kind", "changed", "chunker", "chunk_size", "overlap", "top_k", "questions",
                   "retrieval", "rerank", "decompose", "prompt_version", "language_guard", "repeat",
                   "answers_ok", "answers_ok_spread", "language_ok", "judge_correct", "judge_correct_spread",
-                  "judge_faithful", "judge_agree_correct", "multi_answers_ok", "hit@1", "hit@k", "mrr", "recall@k",
+                  "judge_faithful", "judge_agree_correct", "judge_language_ok", "multi_answers_ok", "hit@1", "hit@k", "mrr", "recall@k",
                   "multi_recall@k", "precision@k", "seconds_per_question", "retrieval_seconds", "wrong_ids",
                   "missed_ids", "hypothesis", "seconds", "run_dir"]
 
@@ -159,6 +159,7 @@ def run_answer(exp):
         **rows, "answers_ok_spread": spread("answers_ok"),
         "judge_correct": mean("judge_zero_correct"), "judge_correct_spread": spread("judge_zero_correct"),
         "judge_faithful": mean("judge_zero_faithful"), "judge_agree_correct": mean("judge_zero_agree_correct"),
+        "judge_language_ok": mean("judge_language_ok"),
         "wrong_ids": " ".join(map(str, ev.get("wrong_ids", []))),
         "missed_ids": "", "hypothesis": exp["hypothesis"], "seconds": round(seconds, 1), "run_dir": run_dir.as_posix(),
     }
@@ -209,7 +210,11 @@ def write_table(log_csv, table_md, names, title):
     def cell(r, key, fmt="{:.3f}"):
         if r.get(key) in (None, ""):
             return "-"
-        same_set = base and r.get("questions") == base.get("questions")  # no difference across dev / test sets
+        # compare with the baseline run on the same questions: full_* rows with full_baseline, test_* with test_baseline
+        prefix = next((p for p in ("full_", "test_") if r["name"].startswith(p)), "")
+        base = latest.get(prefix + "baseline") or latest.get("baseline")
+        same_set = base and r.get("questions") == base.get("questions") and \
+            ("[ids" in r.get("changed", "")) == ("[ids" in base.get("changed", ""))
         d = "" if not same_set or r is base or base.get(key) in (None, "") else f" ({num(r[key]) - num(base[key]):+.3f})"
         return fmt.format(num(r[key])) + d
 
@@ -220,11 +225,11 @@ def write_table(log_csv, table_md, names, title):
                 "tỷ lệ đúng của giám khảo → đúng theo từ khoá → nhanh hơn. Số trong ngoặc: chênh lệch so với baseline. "
                 "Tỷ lệ là trung bình của các lần lặp; 'dao động' = cao nhất − thấp nhất.", "",
                 "| # | Thí nghiệm | Thay đổi | Lặp | Đúng (từ khoá) | Dao động | Judge correct | Judge faithful | "
-                "Ngôn ngữ | Multi đúng | Multi recall@k | MRR | s/câu | Câu sai |",
-                "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+                "Ngôn ngữ (code) | Ngôn ngữ (LLM) | Multi đúng | Multi recall@k | MRR | s/câu | Câu sai |",
+                "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
         body = [f"| {i} | {r['name']} | {r['changed']} | {r.get('repeat')} | {cell(r, 'answers_ok')} | "
                 f"{r.get('answers_ok_spread') or '-'} | {cell(r, 'judge_correct')} | {cell(r, 'judge_faithful')} | "
-                f"{cell(r, 'language_ok')} | {cell(r, 'multi_answers_ok')} | {cell(r, 'multi_recall@k')} | {cell(r, 'mrr')} | "
+                f"{cell(r, 'language_ok')} | {cell(r, 'judge_language_ok')} | {cell(r, 'multi_answers_ok')} | {cell(r, 'multi_recall@k')} | {cell(r, 'mrr')} | "
                 f"{cell(r, 'seconds_per_question', '{:.1f}')} | {r.get('wrong_ids') or '-'} |"
                 for i, r in enumerate(rows, 1)]
     else:

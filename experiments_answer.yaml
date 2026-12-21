@@ -66,3 +66,24 @@ experiments:
     prompt_version: v5
     language_guard: "on"
     hypothesis: "Nếu cải tiến là thật (không học tủ bộ dev), combined cũng tốt hơn baseline trên bộ test."
+
+  # ---------------- Tuần 4 (theo nhận xét LM): đo lại trên ĐỦ 21 câu dev, không dùng --ids ----------------
+  # Ngày 5 chỉ đo 8 câu khó, nên chưa biết v5 có làm hỏng 12 câu direct và 3 câu not_in_docs không,
+  # và chưa tách được phần cải thiện của rerank với phần sửa ngôn ngữ (guard + v5).
+  - name: full_baseline
+    repeat: 2
+    hypothesis: "Như baseline ngày 1 (17/21, ngôn ngữ 11/21); đo lại với giám khảo ngôn ngữ độc lập (LLM)."
+  - name: full_v5
+    prompt_version: v5
+    hypothesis: "v5 đổi quy tắc 'không biết': not_in_docs phải giữ 3/3; direct giữ 12/12."
+  - name: full_guard_v5
+    prompt_version: v5
+    language_guard: "on"
+    repeat: 2
+    hypothesis: "Cấu hình gộp KHÔNG có rerank: cho biết bao nhiêu cải thiện là do sửa ngôn ngữ."
+  - name: full_combined
+    rerank: true
+    prompt_version: v5
+    language_guard: "on"
+    repeat: 2
+    hypothesis: "So với full_guard_v5: phần chênh là do rerank. Giữ rerank chỉ nếu hơn ít nhất 2 câu (khoảng 0.1) mà không làm hỏng câu nào, vì tốn thêm khoảng 10 s/câu."

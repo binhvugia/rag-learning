@@ -206,9 +206,17 @@ LANGUAGE_LINE = "Answer language:"  # a prompt that mentions this line gets the 
 VI_SECTION = "=== VIETNAMESE ==="   # prompt v4+: the part after this line is the Vietnamese system prompt
 
 
+# Vietnamese typed without accents ("bao nhieu ngay nghi phep?"): common words that are not English.
+VI_NO_ACCENT = re.compile(r"\b(khong|bao nhieu|bao lau|la gi|nhu the nao|tai sao|o dau|duoc|nhung|nguoi|cong ty|"
+                          r"tai lieu|thoi gian|trong vong|phai|cua|nhan vien|ngay)\b", re.I)
+
+
 def answer_language(question):
-    """Decided by code, not by the model: Vietnamese if the question has Vietnamese letters, else English."""
-    return "Vietnamese" if VIETNAMESE.search(question) else "English"
+    """Decided by code, not by the model: Vietnamese if the question has Vietnamese letters, or at least
+    two common Vietnamese words typed without accents; else English."""
+    if VIETNAMESE.search(question) or len(VI_NO_ACCENT.findall(question)) >= 2:
+        return "Vietnamese"
+    return "English"
 
 
 def language_ok(question, answer):
