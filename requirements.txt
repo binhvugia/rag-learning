@@ -1,7 +1,9 @@
-pypdf>=4.0
+pypdf==7.2.0        # giữ đúng phiên bản: bản khác tách chữ khác (7.4.2 làm đổi 108/974 chunk), số đo không so được nữa
+python-docx>=1.2       # ingest.py: read .docx (Document.iter_inner_content on documents and table cells)
 chromadb==1.5.9      # giữ đúng phiên bản: chroma_db/ trong repo được tạo bằng bản này
 pyyaml>=6.0         # config.yaml, docs_sources.yaml, runs/<time>/config.yaml
 pillow>=10.0        # OCR: open photos/scans and images inside scanned PDFs
 # pytesseract>=0.3  # only if ocr.engine is "tesseract" in config.yaml (also install the Tesseract program)
 rank-bm25>=0.2.2     # week 3: BM25 keyword search (retrievers.py)
 sentence-transformers>=3.0   # week 3: cross-encoder reranker (retrievers.py); pulls in PyTorch, large download
+pytest>=8.0          # tests/

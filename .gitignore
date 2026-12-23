@@ -1,6 +1,7 @@
 # Python
 venv/
 __pycache__/
+.pytest_cache/
 *.pyc
 
 # Dữ liệu sinh ra khi chạy (tạo lại được bằng ingest.py / embed_store.py / evaluate.py)
@@ -27,6 +28,12 @@ docs/*.part
 !docs/raspberry_pi_5_product_brief.pdf
 !docs/lewis2020_rag.pdf
 !docs/vaswani2017_attention.pdf
+
+# Word: như PDF, chỉ đưa lên các file trong docs_sources.yaml
+docs/*.docx
+!docs/hhs_risk_management_plan_template.docx
+!docs/compliancedocs_change_management_policy.docx
+!docs/vndocs_bao_cao_chuyen_de_vi.docx
 
 # Ảnh trong docs/ (ảnh chụp ghi chép cá nhân): không đưa lên GitHub
 docs/*.png
