@@ -12,7 +12,7 @@ import sqlite3
 from pathlib import Path
 
 import config
-from ingest import doc_files, clean
+from ingest import chunk_text, clean, doc_files, load_docx
 
 from pypdf import PdfReader
 
@@ -21,16 +21,15 @@ INDEX_FORMAT = "chunk_id-v2"  # same value as evaluate.py
 
 def expected_chunks(size, overlap):
     """How many chunks evaluate.py will create for this size (counted the same way as ingest.py)."""
-    step, n = size - overlap, 0
+    n = 0
     for f in doc_files():
-        if f.suffix.lower() != ".pdf":
+        if f.suffix.lower() == ".pdf":
+            texts = [clean(page.extract_text() or "") for page in PdfReader(f).pages]
+        elif f.suffix.lower() == ".docx":
+            texts = [section["text"] for section in load_docx(f)]
+        else:
             continue
-        for page in PdfReader(f).pages:
-            text = clean(page.extract_text() or "")
-            for start in range(0, len(text), step):
-                n += bool(text[start:start + size].strip())
-                if start + size >= len(text):
-                    break
+        n += sum(len(chunk_text(text, size, overlap)) for text in texts)
     return n
 
 

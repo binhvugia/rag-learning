@@ -34,7 +34,7 @@ from pathlib import Path
 import chromadb
 
 import config
-from ingest import build_records, docs_fingerprint
+from ingest import build_records, chunk_metadata, docs_fingerprint
 from llm import embed
 from query import Retriever, generate, language_ok, load_prompt
 from run_log import RunLog
@@ -92,8 +92,7 @@ def get_collection(size, overlap, chunker="fixed"):
         batch = records[start:start + 32]
         col.add(ids=[r["chunk_id"] for r in batch], documents=[r["text"] for r in batch],
                 embeddings=embed([r["text"] for r in batch]),
-                metadatas=[{"source": r["source"], "page": r["page"], "chunk": r["chunk"], "ocr": r["ocr"]}
-                           for r in batch])
+                metadatas=[chunk_metadata(r) for r in batch])
     return col
 
 
@@ -127,11 +126,24 @@ def pipeline_tag(settings):
 
 def source_matches(e, hit):
     """Does a retrieved chunk satisfy one expected source? A source may list "alt" places that hold
-    the same answer, e.g. {"file": "lewis2020_rag.pdf", "page": 3, "alt": [{"file": ..., "page": 2}]}."""
+    the same answer, e.g. {"file": "lewis2020_rag.pdf", "page": 3, "alt": [{"file": ..., "page": 2}]}.
+    A .docx source names a section instead of a page: {"file": "x.docx", "section": "2. Benefits"} matches the
+    chunks of that section and of the sections below it ("2. Benefits > 2.1 Leave")."""
     for place in [e] + e.get("alt", []):
-        if hit["source"] == place["file"] and (not place.get("page") or hit["page"] == place["page"]):
+        if hit["source"] != place["file"]:
+            continue
+        if place.get("section"):
+            section = hit.get("section") or ""
+            if section == place["section"] or section.startswith(place["section"] + " > "):
+                return True
+        elif not place.get("page") or hit.get("page") == place["page"]:
             return True
     return False
+
+
+def source_label(e):
+    """'handbook.pdf p.2' or 'policy.docx § 2. Benefits', for the result tables."""
+    return f"{e['file']} § {e['section']}" if e.get("section") else f"{e['file']} p.{e.get('page') or '?'}"
 
 
 def retrieval_ok(expected, hits):
@@ -219,7 +231,7 @@ def main():
         rows.append({
             "ID": q["id"], "Type": q["type"], "Question": q["question"],
             "Expected answer": q["expected_answer"],
-            "Expected source": "; ".join(f"{e['file']} p.{e['page'] or '?'}" for e in q["expected_sources"]) or "-",
+            "Expected source": "; ".join(source_label(e) for e in q["expected_sources"]) or "-",
             "Retrieved (top-k)": "; ".join(f"{h['chunk_id']} ({1 - h['distance']:.2f})" for h in hits),
             "Retrieval OK": "-" if r_ok is None else ("Yes" if r_ok else "No"),
             "Answer": answer,

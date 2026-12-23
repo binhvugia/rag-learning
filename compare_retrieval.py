@@ -212,7 +212,7 @@ def main():
     log.write_json("per_question.json", [
         {"id": r["q"]["id"], "question": r["q"]["question"], "type": r["q"]["type"],
          "seconds": {m: round(v, 3) for m, v in r["secs"].items()},
-         "ranked": {m: [{"chunk_id": h["chunk_id"], "source": h["source"], "page": h["page"],
+         "ranked": {m: [{"chunk_id": h["chunk_id"], "source": h["source"], "page": h.get("page"), "section": h.get("section"),
                          **{s: h[s] for s in ("distance", "bm25", "rrf", "rerank") if h.get(s) is not None}}
                         for h in hits] for m, hits in r["lists"].items()}} for r in per_q])
     md = [f"# So sánh truy xuất: {args.chunker} {args.chunk_size}/{args.overlap}, {args.questions}", "",

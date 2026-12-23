@@ -75,10 +75,22 @@ def all_chunks(name):
     if ("rows", name) not in _cache:
         res = collection(name).get(include=["documents", "metadatas"])
         rows = [{"id": i, "text": d, **m} for i, d, m in zip(res["ids"], res["documents"], res["metadatas"])]
-        rows.sort(key=lambda r: (r["source"], r["page"], r["chunk"]))
+        rows.sort(key=lambda r: (r["source"], unit(r), r["chunk"]))
         _cache[("rows", name)] = rows
         _cache[("by_id", name)] = {r["id"]: n for n, r in enumerate(rows)}
     return _cache[("rows", name)]
+
+
+def unit(r):
+    """The part of the file a chunk was cut from: page number (PDF) or section number (.docx)."""
+    return r["page"] if r.get("page") is not None else r.get("section_no", 0)
+
+
+def place(r):
+    """'trang 3', or 'mục "2. Quyền lợi > 2.1 Nghỉ phép"' for a .docx."""
+    if r.get("page") is not None:
+        return f"trang {r['page']}"
+    return f"mục \"{r['section']}\"" if r.get("section") else "đầu tài liệu"
 
 
 def overlap_len(prev, cur):
@@ -92,7 +104,7 @@ def overlap_len(prev, cur):
 def marked(rows, i):
     """Text of rows[i] with the overlap with its neighbours (same page) highlighted."""
     r, t = rows[i], rows[i]["text"]
-    same = lambda j: 0 <= j < len(rows) and rows[j]["source"] == r["source"] and rows[j]["page"] == r["page"]
+    same = lambda j: 0 <= j < len(rows) and rows[j]["source"] == r["source"] and unit(rows[j]) == unit(r)
     a = overlap_len(rows[i - 1]["text"], t) if same(i - 1) else 0
     b = overlap_len(t, rows[i + 1]["text"]) if same(i + 1) else 0
     b = min(b, len(t) - a)
@@ -248,7 +260,7 @@ def list_view(q):
     else:
         hits = [r for r in rows
                 if (not src or r["source"] == src)
-                and (not pg or str(r["page"]) == pg)
+                and (not pg or str(unit(r)) == pg)
                 and (not word or word.lower() in r["text"].lower())]
 
     opts = "".join(f"<option {'selected' if f == src else ''}>{esc(f)}</option>" for f in files)
@@ -259,7 +271,7 @@ def list_view(q):
             f"(min {min(lengths)}, max {max(lengths)}) · model {esc(meta.get('embedding_model', '?'))}, "
             f"chunk_size {esc(meta.get('chunk_size', '?'))}, overlap {esc(meta.get('overlap', '?'))}</p>"
             f"<form>{index_select(idx)}<label>File<select name='source'><option value=''>Tất cả</option>{opts}</select></label>"
-            f"<label>Trang<input name='page' size='4' value='{esc(pg)}'></label>"
+            f"<label title='File .docx: số thứ tự mục'>Trang / mục số<input name='page' size='4' value='{esc(pg)}'></label>"
             f"<label>Có chứa từ<input name='q' value='{esc(word)}'></label><button>Lọc</button></form>"
             f"<form><input type='hidden' name='index' value='{esc(idx)}'>"
             f"<label style='flex:1'>Tìm theo nghĩa trong index này (giống query.py)<input name='s' value='{esc(sem)}' "
@@ -273,8 +285,8 @@ def list_view(q):
     trs = "".join(
         f"<tr><td class='id'><a href='{url('/chunk/' + urllib.parse.quote(r['id']), index=idx)}'>{esc(r['id'])}</a>"
         + (f"<br>score {scores[r['id']]:.3f}" if r["id"] in scores else "")
-        + f"</td><td>{esc(r['source'])}<br>trang {r['page']} · c{r['chunk']}{' · OCR' if r.get('ocr') else ''}"
-          f"<br>{len(r['text'])} ký tự<br><a href='{url('/compare', source=r['source'], page=r['page'], index='all')}'>so sánh trang này</a>"
+        + f"</td><td>{esc(r['source'])}<br>{esc(place(r))} · c{r['chunk']}{' · OCR' if r.get('ocr') else ''}"
+          f"<br>{len(r['text'])} ký tự<br><a href='{url('/compare', source=r['source'], page=unit(r), index='all')}'>so sánh trang này</a>"
           f"</td><td>{len(used.get(r['id'], [])) or ''}</td><td class='t'>{highlight(r['text'], word)}</td></tr>"
         for r in shown)
     nav = ""
@@ -305,10 +317,10 @@ def detail_view(cid, q):
     def link(x, label):
         return f"<a href='{url('/chunk/' + urllib.parse.quote(x['id']), index=idx)}'>{label} {esc(x['id'])}</a>" if x else ""
 
-    body = (f"<p><a href='{url('/', index=idx, source=r['source'], page=r['page'])}'>← Các chunk cùng trang</a> · "
-            f"<a href='{url('/compare', source=r['source'], page=r['page'], index='all')}'>So sánh trang này giữa các index</a></p>"
+    body = (f"<p><a href='{url('/', index=idx, source=r['source'], page=unit(r))}'>← Các chunk cùng trang</a> · "
+            f"<a href='{url('/compare', source=r['source'], page=unit(r), index='all')}'>So sánh trang này giữa các index</a></p>"
             f"<h1>{esc(cid)}</h1><p class='sub'>Index: {index_tag(idx)}</p>"
-            f"<p class='meta'>id: {esc(cid)}<br>metadata: source={esc(r['source'])}, page={r['page']}, "
+            f"<p class='meta'>id: {esc(cid)}<br>metadata: source={esc(r['source'])}, {esc(place(r))}, "
             f"chunk={r['chunk']}, ocr={r.get('ocr', False)}<br>document: {len(r['text'])} ký tự<br>"
             f"embedding: {len(vec)} số, 8 số đầu = {[round(x, 4) for x in vec[:8]]}, "
             f"độ dài = {sum(x * x for x in vec) ** 0.5:.4f}</p>"
@@ -333,7 +345,7 @@ def compare_view(q):
     src = q.get("source") or "northwind_employee_handbook.pdf"
     if src not in files:
         src = files[0]
-    pages = sorted({r["page"] for r in main_rows if r["source"] == src})
+    pages = sorted({unit(r) for r in main_rows if r["source"] == src})
     pg = int(q.get("page") or pages[0])
     chosen = q.get("index", "")  # "" = nothing chosen yet, "all" = every index side by side
     shown_names = [n for n in names if chosen == "all" or n == chosen]
@@ -349,7 +361,7 @@ def compare_view(q):
                     f"<td>{sum(lengths) // len(lengths)}</td><td>{min(lengths)}–{max(lengths)}</td></tr>")
         if name not in shown_names:
             continue
-        idxs = [i for i, r in enumerate(rows) if r["source"] == src and r["page"] == pg]
+        idxs = [i for i, r in enumerate(rows) if r["source"] == src and unit(r) == pg]
         boxes = ""
         for i in idxs:
             text, a, b = marked(rows, i)
@@ -375,7 +387,7 @@ def compare_view(q):
             f"<table><tr><th>Index</th><th>Loại</th><th>chunk / overlap</th><th>Số chunk</th><th>Độ dài TB</th>"
             f"<th>Min–max</th></tr>{summary}</table>"
             f"<form style='margin-top:16px'>{keep_index}<label>File<select name='source'>{fopts}</select></label>"
-            f"<label>Trang<select name='page'>{popts}</select></label><button>Chọn trang</button></form>"
+            f"<label title='File .docx: số thứ tự mục'>Trang / mục số<select name='page'>{popts}</select></label><button>Chọn trang</button></form>"
             f"<form>{keep_page}<label>Cách chia chunk<select name='index'>{iopts}</select></label>"
             f"<button>Xem cách chia</button></form>"
             f"<p class='sub'>Đang xem: {esc(src)}, trang {pg}</p>"
@@ -468,7 +480,7 @@ def run_view(name):
             grade += (f"<p class='meta'>Giám khảo {esc(mode)}-shot: correct {j.get('correct')}, faithful {j.get('faithful')}"
                       f" (chấm tay: {j.get('human_correct')}, {j.get('human_faithful')}) · {esc(j.get('reason') or j.get('judge_error'))}</p>")
         hits = "".join(f"<tr><td>{h.get('rank')}</td><td>{chunk_link(h['chunk_id'], run['index'])}</td>"
-                       f"<td>{esc(h.get('source'))}, trang {h.get('page')}</td><td>{h.get('score')}</td>"
+                       f"<td>{esc(h.get('source'))}, {esc(place(h))}</td><td>{h.get('score')}</td>"
                        f"<td class='t'>{esc(h.get('text', '')[:300])}…</td></tr>" for h in rec.get("retrieved", []))
         body += (f"<h2 id='q{rec.get('n')}'>Câu {rec.get('n')}: {esc(rec.get('question'))}</h2>{grade}"
                  f"<table><tr><th>Hạng</th><th>chunk_id</th><th>Nguồn</th><th>Score</th><th>Nội dung (300 ký tự đầu)</th></tr>"
@@ -520,8 +532,7 @@ def add_document(filename, data):
             batch = records[start:start + 32]
             col.add(ids=[r["chunk_id"] for r in batch], documents=[r["text"] for r in batch],
                     embeddings=llm.embed([r["text"] for r in batch]),
-                    metadatas=[{"source": r["source"], "page": r["page"], "chunk": r["chunk"], "ocr": r["ocr"]}
-                               for r in batch])
+                    metadatas=[ingest.chunk_metadata(r) for r in batch])
     except BaseException:
         dest.unlink(missing_ok=True)  # nothing half-added: no file without chunks
         raise
@@ -540,7 +551,8 @@ def docs_view(q, message="", error=""):
     rows = ""
     for n, f in enumerate(ingest.doc_files(), start=1):
         try:
-            pages = len(PdfReader(f).pages) if f.suffix.lower() == ".pdf" else 1
+            suffix = f.suffix.lower()
+            pages = len(PdfReader(f).pages) if suffix == ".pdf" else "-" if suffix == ".docx" else 1
         except Exception:
             pages = "?"
         s = sources.get(f.name, {})
@@ -597,7 +609,7 @@ def ask(question):
     return {
         "question": question,
         "answer": answer,
-        "sources": [{"rank": n, "chunk_id": h["chunk_id"], "source": h["source"], "page": h["page"], "chunk": h.get("chunk"),
+        "sources": [{"rank": n, "chunk_id": h["chunk_id"], "source": h["source"], "page": h.get("page"), "section": h.get("section"), "chunk": h.get("chunk"),
                      "score": round(1 - h["distance"], 4), "text": h["text"]} for n, h in enumerate(hits, start=1)],
         "seconds": round(seconds, 2),
         "log_dir": str(log.dir),
@@ -632,7 +644,7 @@ def ask_view(q):
         res = ask(question)
     except BaseException as e:  # Ollama or Chroma not reachable (llm.py / query.py exit with a message)
         return page("Hỏi đáp", form + f"<p class='err'>{esc(type(e).__name__)}: {esc(e)}</p>")
-    rows = "".join(f"<tr><td>[{s['rank']}]</td><td>{esc(s['source'])}</td><td>{s['page']}</td>"
+    rows = "".join(f"<tr><td>[{s['rank']}]</td><td>{esc(s['source'])}</td><td>{esc(place(s))}</td>"
                    f"<td><a href='{url('/chunk/' + urllib.parse.quote(s['chunk_id']), index=config.COLLECTION)}' "
                    f"title='{esc(s['chunk_id'])}'>{s['chunk']}</a></td><td>{s['score']:.3f}</td>"
                    f"<td><details><summary>Xem nội dung</summary><div class='t'>{esc(s['text'])}</div></details></td></tr>"
@@ -642,7 +654,7 @@ def ask_view(q):
             f"<p class='meta'>{res['seconds']} giây · log: {run_link(run)}</p>"
             f"<p><a class='btn' href='/usage'>Xem các chunk đã được dùng →</a></p>"
             f"<h2>Nguồn: {len(res['sources'])} đoạn đã đưa cho LLM</h2>"
-            f"<table><tr><th></th><th>File</th><th>Trang</th><th title='Số thứ tự chunk trong trang, đếm từ 0. Bấm để xem chi tiết'>Chunk số</th><th>Score</th><th></th></tr>{rows}</table>")
+            f"<table><tr><th></th><th>File</th><th>Trang / mục</th><th title='Số thứ tự chunk trong trang (mục), đếm từ 0. Bấm để xem chi tiết'>Chunk số</th><th>Score</th><th></th></tr>{rows}</table>")
     return page("Hỏi đáp", body)
 
 

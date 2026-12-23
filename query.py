@@ -57,7 +57,7 @@ def index_info(col):
 
 
 def retrieve(collection, question, top_k=None):
-    """Return the top-k chunks as a list of dicts: chunk_id, text, source, page, chunk, ocr, distance."""
+    """Return the top-k chunks as a list of dicts: chunk_id, text, source, page (or section), chunk, ocr, distance."""
     res = collection.query(
         query_embeddings=embed([question]),
         n_results=top_k or config.TOP_K,
@@ -193,11 +193,19 @@ class Retriever:
         return hits
 
 
+def place(hit):
+    """Where a chunk comes from inside its file: "page 3", or "section \"2. Benefits > 2.1 Leave\"" for a .docx
+    (Word files have no fixed page numbers)."""
+    if hit.get("page") is not None:
+        return f"page {hit['page']}"
+    return f"section \"{hit['section']}\"" if hit.get("section") else "beginning of the document"
+
+
 def build_context(hits):
     blocks = []
     for n, h in enumerate(hits, start=1):
         ocr_note = ", read by OCR so it may contain recognition errors" if h.get("ocr") else ""
-        blocks.append(f"[{n}] (source: {h['source']}, page {h['page']}{ocr_note})\n{h['text']}")
+        blocks.append(f"[{n}] (source: {h['source']}, {place(h)}{ocr_note})\n{h['text']}")
     return "\n\n".join(blocks)
 
 
@@ -302,7 +310,7 @@ def ask(collection, question, prompt, log, verbose=False, retriever=None):
     print(f"\n{answer}\n\nSources:")
     for n, h in enumerate(hits, start=1):
         ocr_tag = "  [OCR]" if h.get("ocr") else ""
-        print(f"  [{n}] {h['source']}, page {h['page']}  ({h['chunk_id']}, score {1 - h['distance']:.3f}){ocr_tag}")
+        print(f"  [{n}] {h['source']}, {place(h)}  ({h['chunk_id']}, score {1 - h['distance']:.3f}){ocr_tag}")
 
 
 def main():
