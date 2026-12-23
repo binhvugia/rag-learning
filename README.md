@@ -309,6 +309,7 @@ Nguyên nhân: model `qwen2.5:7b` phải xử lý 3 ngôn ngữ cùng lúc (prom
 | `run_experiments.py`, `experiments.yaml` | Thí nghiệm chunking (tuần 3): chạy `eval_retrieval.py` cho từng thí nghiệm trong `experiments.yaml`, ghi `results/experiments.csv` và `results/experiments.md` |
 | `retrievers.py` | Các cách tìm chunk: vector, BM25 (`rank_bm25`), hybrid (RRF), reranker cross-encoder |
 | `compare_retrieval.py` | So sánh top_k 2/4/6/8 và 5 cách truy xuất trên bộ dev: điểm, thời gian mỗi câu, câu được sửa / bị làm hỏng |
+| `compare_full_dev.py` | Tuần 4: so 4 cấu hình trên đủ 21 câu dev, từng câu được cứu / bị hỏng, dùng điểm chấm tay trong `results/hand_grades_week4.csv` → `results/full_dev_compare.md` |
 | `check_progress.py` | Xem tiến độ của `evaluate.py` / `run_experiments.py` đang chạy |
 | `inspect_chunk.py` | Mở một bản ghi trong Chroma (`collection.get`) và in mọi trường |
 | `download_docs.py` | Tải các PDF công khai trong `docs_sources.yaml` về `docs/` |
