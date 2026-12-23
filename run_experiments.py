@@ -35,8 +35,8 @@ import config
 
 RUNS = Path(config.RUNS_DIR)
 PARAMS = ["chunker", "chunk_size", "overlap", "top_k", "questions", "retrieval", "rerank", "rerank_candidates",
-          "decompose", "prompt_version", "language_guard", "repeat"]
-DEFAULTS = {"retrieval": "vector", "rerank": False, "rerank_candidates": 20, "decompose": False,
+          "decompose", "decompose_prompt", "prompt_version", "language_guard", "repeat"]
+DEFAULTS = {"retrieval": "vector", "rerank": False, "rerank_candidates": 20, "decompose": False, "decompose_prompt": None,
             "prompt_version": None, "language_guard": "auto", "repeat": 1}
 RETRIEVAL_COLUMNS = ["date", "name", "changed", "chunker", "chunk_size", "overlap", "top_k", "questions", "scored",
                      "chunks", "avg_chunk_chars", "context_chars", "hit@1", "hit@k", "mrr", "recall@k", "precision@k",
@@ -84,6 +84,8 @@ def common_args(exp):
             "--top-k", str(exp["top_k"]), "--questions", exp["questions"], "--retrieval", exp["retrieval"],
             "--rerank", onoff(exp["rerank"]), "--rerank-candidates", str(exp["rerank_candidates"]),
             "--decompose", onoff(exp["decompose"])]
+    if exp.get("decompose_prompt"):
+        args += ["--decompose-prompt", exp["decompose_prompt"]]
     return args
 
 

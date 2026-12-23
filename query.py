@@ -112,6 +112,7 @@ class Retriever:
             raise SystemExit(f"retrieval must be vector, bm25 or hybrid, not '{self.method}'")
         self.rerank = bool(s.get("rerank", False))
         self.rerank_model = s.get("rerank_model", "BAAI/bge-reranker-v2-m3")
+        self.decompose_prompt = s.get("decompose_prompt") or "decompose_v1"  # prompts/<name>.txt
         self.candidates = int(s.get("rerank_candidates", 20))
         self.rrf_k = int(s.get("rrf_k", 60))
         self.decompose = bool(s.get("decompose", False))
@@ -120,7 +121,7 @@ class Retriever:
 
     def describe(self):
         return (self.method + (f" + rerank ({self.rerank_model}, {self.candidates} candidates)" if self.rerank else "")
-                + (" + decompose" if self.decompose else ""))
+                + (f" + {self.decompose_prompt}" if self.decompose else ""))
 
     def _bm25_index(self):
         if self._bm25 is None:
@@ -175,7 +176,7 @@ class Retriever:
         subs = [question]
         if self.decompose:
             t0 = time.perf_counter()
-            subs = decompose_question(question)
+            subs = decompose_question(question, self.decompose_prompt)
             self.last["decompose_s"] = time.perf_counter() - t0
         if len(subs) <= 1:
             hits = self._one(question, top_k)

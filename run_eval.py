@@ -87,13 +87,15 @@ def main():
     ap.add_argument("--rerank", choices=["on", "off"])
     ap.add_argument("--rerank-candidates", type=int)
     ap.add_argument("--decompose", choices=["on", "off"])
+    ap.add_argument("--decompose-prompt")
     args = ap.parse_args()
 
     passthrough = []
     for flag, val in (("--chunk-size", args.chunk_size), ("--overlap", args.overlap), ("--top-k", args.top_k),
                       ("--chunker", args.chunker), ("--prompt-version", args.prompt_version), ("--questions", args.questions),
                       ("--language-guard", args.language_guard), ("--retrieval", args.retrieval), ("--rerank", args.rerank),
-                      ("--rerank-candidates", args.rerank_candidates), ("--decompose", args.decompose)):
+                      ("--rerank-candidates", args.rerank_candidates), ("--decompose", args.decompose),
+                      ("--decompose-prompt", args.decompose_prompt)):
         if val is not None:
             passthrough += [flag, str(val)]
     if args.ids:
@@ -121,7 +123,7 @@ def main():
     first_cfg = (repeats[0]["eval"] / "config.yaml").read_text(encoding="utf-8")
     settings_lines = [l for l in first_cfg.splitlines()
                       if l.split(":")[0] in ("chunk_size", "overlap", "chunker", "top_k", "retrieval", "rerank", "rerank_model",
-                                             "rerank_candidates", "decompose", "language_guard", "embedding_model", "llm_model",
+                                             "rerank_candidates", "decompose", "decompose_prompt", "language_guard", "embedding_model", "llm_model",
                                              "temperature", "prompt_version")]
     metric_rows, question_rows = [], []
     for rep in repeats:
