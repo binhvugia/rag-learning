@@ -1,6 +1,6 @@
-# Simple RAG: hỏi đáp tài liệu PDF bằng LLM chạy trên máy
+# Simple RAG: hỏi đáp tài liệu PDF và Word bằng LLM chạy trên máy
 
-Bạn đặt câu hỏi bằng tiếng Việt hoặc tiếng Anh về một bộ tài liệu PDF. Hệ thống tìm các đoạn liên quan trong tài liệu, rồi cho một LLM trả lời **chỉ dựa trên các đoạn đó**, kèm tên file và số trang làm nguồn. Nếu tài liệu không có thông tin, hệ thống trả lời là không biết thay vì tự bịa.
+Bạn đặt câu hỏi bằng tiếng Việt hoặc tiếng Anh về một bộ tài liệu PDF và Word (`.docx`). Hệ thống tìm các đoạn liên quan trong tài liệu, rồi cho một LLM trả lời **chỉ dựa trên các đoạn đó**, kèm tên file và số trang làm nguồn. Nếu tài liệu không có thông tin, hệ thống trả lời là không biết thay vì tự bịa.
 
 - Tự viết bằng Python, **không dùng LangChain hay LlamaIndex**, để thấy rõ từng bước của RAG (Retrieval-Augmented Generation).
 - Chạy hoàn toàn **trên máy cá nhân**: model chạy bằng [Ollama](https://ollama.com), vector lưu trong [Chroma](https://www.trychroma.com). Không gửi dữ liệu ra ngoài.
@@ -59,7 +59,7 @@ ollama pull bge-m3          # model embedding: biến chữ thành vector, hỗ 
 ollama pull qwen2.5:7b      # model trả lời. Máy yếu: dùng qwen2.5:3b và sửa llm_model trong config.yaml
 ```
 
-Repo có sẵn 14 PDF trong `docs/`. Index Chroma (`chroma_db/`, 974 chunk) **không** nằm trong repo vì tạo lại được: lần đầu chạy `ingest.py` rồi `embed_store.py` (lệnh ở từng cách bên dưới).
+Repo có sẵn 14 PDF và 3 file Word trong `docs/`. Index Chroma (`chroma_db/`, 1062 chunk) **không** nằm trong repo vì tạo lại được: lần đầu chạy `ingest.py` rồi `embed_store.py` (lệnh ở từng cách bên dưới).
 
 ### Cách 1: Docker và giao diện web (khuyên dùng)
 
@@ -156,7 +156,7 @@ RAG có hai giai đoạn:
 ```mermaid
 flowchart LR
     subgraph IDX["Indexing: ingest.py + embed_store.py"]
-        A["14 PDF trong docs/"] -->|"pypdf, chunk 500/50"| C["974 chunk + chunk_id"]
+        A["14 PDF + 3 DOCX trong docs/"] -->|"pypdf / python-docx, chunk 500/50"| C["1062 chunk + chunk_id"]
         C -->|"bge-m3"| D[("Chroma server<br/>volume rag-chroma-data")]
     end
     subgraph QRY["Querying: /ask, /api/ask, query.py"]
@@ -306,7 +306,7 @@ Nguyên nhân: model `qwen2.5:7b` phải xử lý 3 ngôn ngữ cùng lúc (prom
 | `config.py` | Đọc và kiểm tra `config.yaml`, mở kết nối tới Chroma (`chroma_client()`) |
 | `prompts/` | System prompt theo phiên bản: `prompt_v1.txt` đến `prompt_v5.txt` (đang dùng: v5); prompt của giám khảo `judge_zero_shot.txt`, `judge_few_shot.txt` |
 | `llm.py` | Gọi Ollama API (embedding và chat), chỉ dùng thư viện chuẩn của Python |
-| `ingest.py` | Đọc PDF và ảnh trong `docs/`, cắt chunk theo từng trang (`chunk_text`: cắt đều; `chunk_recursive`: cắt ở cuối đoạn / câu / từ, chọn bằng `chunker` trong `config.yaml`), gán `chunk_id` → `chunks.jsonl` |
+| `ingest.py` | Đọc PDF, Word và ảnh trong `docs/`, cắt chunk theo từng trang (Word: theo từng mục) (`chunk_text`: cắt đều; `chunk_recursive`: cắt ở cuối đoạn / câu / từ, chọn bằng `chunker` trong `config.yaml`), gán `chunk_id` → `chunks.jsonl` |
 | `ocr.py` | Đọc chữ từ ảnh và trang PDF scan bằng vision model (Ollama) hoặc Tesseract, có cache |
 | `embed_store.py` | Tạo embedding cho từng chunk và lưu vào Chroma |
 | `query.py` | Hỏi đáp: tìm top-k → ghép prompt → gọi LLM → in câu trả lời và nguồn |
@@ -329,8 +329,10 @@ Nguyên nhân: model `qwen2.5:7b` phải xử lý 3 ngôn ngữ cùng lúc (prom
 | `docs_sources.yaml` | Danh sách tài liệu: link, ngôn ngữ, chủ đề, giấy phép |
 | `questions.json` | Bộ 10 câu cũ của tuần 1 (`evaluate.py --questions questions.json`) |
 | `Dockerfile`, `docker-compose.yml`, `.dockerignore` | Chạy project bằng Docker: Chroma server, trang web, mọi script |
-| `docs/` | 14 PDF dùng làm dữ liệu |
-| `chroma_db/` | Index chính (974 chunk) khi chạy không dùng Docker. Không đưa lên GitHub: tạo bằng `ingest.py` + `embed_store.py` |
+| `docs/` | 14 PDF và 3 file Word dùng làm dữ liệu |
+| `tests/` | pytest: cắt chunk, đọc DOCX (`python -m pytest`, không cần Ollama hay index) |
+| `eval/dev_docx.jsonl` | 4 câu dev về DOCX, tách khỏi `dev.jsonl` để 21 câu cũ vẫn so được với số tuần 3 |
+| `chroma_db/` | Index chính (1062 chunk) khi chạy không dùng Docker. Không đưa lên GitHub: tạo bằng `ingest.py` + `embed_store.py` |
 | `notes/` | Sơ đồ luồng RAG, ghi chú về bản ghi Chroma, phân tích lỗi, thử nghiệm tuần 3 (`tuan3-chunking-truy-xuat.md`, tổng kết `thu-nghiem-tuan3.md`) |
 | `experiments_answer.yaml` | Thí nghiệm phần trả lời tuần 3 (baseline v2, kiểm tra ngôn ngữ, prompt v5, tách câu hỏi, rerank, hybrid, gộp, bộ test) |
 | `results/` | Mọi bảng kết quả: `results_*.csv` của `evaluate.py`, `eval_retrieval.py` (`results_retrieval_*`), `eval_generation.py` (`results_judge_*`); `report.md` và `results.csv` của lần chạy `run_eval.py` gần nhất |
@@ -373,6 +375,30 @@ Mỗi lần chạy `query.py` (cả phiên hỏi liên tục), mỗi lần chạ
 Mỗi đoạn có một id cố định dạng `<tên file>_p<trang>_c<số thứ tự trong trang>`, ví dụ `northwind_employee_handbook_p2_c3` là đoạn thứ 4 (đếm từ 0) của trang 2 trong file `northwind_employee_handbook.pdf`. Chạy lại `ingest.py` với cùng file và cùng `chunk_size` / `overlap` thì luôn ra cùng id, nên so sánh được log giữa các lần chạy. Nếu hai file trùng tên khi bỏ đuôi (`a.pdf` và `a.png`), `ingest.py` dừng lại và báo đổi tên.
 
 Mỗi bản ghi trong Chroma lưu những gì và từng trường dùng để làm gì: [notes/ban-ghi-chroma.md](notes/ban-ghi-chroma.md)
+
+### File Word (.docx)
+
+File Word không lưu số trang: trang bị ngắt ở đâu tuỳ font, máy in và phiên bản Word. Vì vậy `ingest.load_docx()` cắt theo **mục** (phần nằm giữa hai heading) và nguồn được ghi bằng đường dẫn heading:
+
+```text
+[1] policy.docx, section "2. Quyền lợi > 2.1 Nghỉ phép"  (policy_s3_c0, score 0.71)
+```
+
+- **Metadata:** chunk của DOCX có `section` và `section_no`, không có `page`. Chunk của PDF giữ nguyên như cũ.
+- **chunk_id:** `<tên file>_s<số thứ tự mục>_c<số thứ tự trong mục>`, cố định giữa các lần chạy khi file không đổi. Thêm một heading ở giữa file thì số của các mục phía sau tăng lên.
+- **Chunk không cắt ngang heading.** Tên mục nằm ở đầu chunk đầu tiên của mục nên tìm theo tên mục được. Các chunk sau chỉ có tên mục trong metadata; ghép tên mục vào mọi chunk trước khi embed là một thí nghiệm nên đo riêng.
+- **Bảng** nằm đúng vị trí trong mục, mỗi hàng một dòng, lặp lại tên cột: `Thâm niên: Từ 3 năm | Số ngày: 15.` Nhờ vậy chunk chỉ có nửa sau của bảng vẫn hiểu được.
+- **Giới hạn:** heading phải dùng style Heading (hoặc có outline level). Chữ in đậm giả làm heading được coi là đoạn thường. Không đọc header/footer, text box, hình ảnh và số tự động của danh sách. Mục lục được bỏ qua.
+
+Thêm hoặc đổi file trong `docs/` thì chạy lại `ingest.py` và `embed_store.py`. Index trong `eval_db/` tự build lại vì dấu vân tay của `docs/` đã đổi.
+
+```bash
+python eval_retrieval.py --questions eval/dev.jsonl        # 21 câu cũ, giờ có thêm chunk DOCX cạnh tranh
+python eval_retrieval.py --questions eval/dev_docx.jsonl   # 4 câu về DOCX
+python -m pytest                                           # test, chạy vài giây
+```
+
+`pypdf` được ghim đúng phiên bản trong `requirements.txt`, vì phiên bản khác tách chữ khác và làm đổi nội dung chunk.
 
 ### Chạy bằng Docker
 
@@ -427,7 +453,7 @@ Chạy trên Windows (không Docker) thì `chroma_host` trong `config.yaml` đ�
 
 ### Đọc dữ liệu từ ảnh (OCR)
 
-OCR đang **tắt** (`ocr: enabled: false` trong `config.yaml`), vì 14 tài liệu hiện tại đều là PDF có chữ, chỉ có 2 trang toàn ảnh trang trí. Muốn dùng OCR: đổi thành `enabled: true`, tải model OCR, bỏ ảnh (`.jpg`, `.png`, ...) hoặc PDF scan vào `docs/` rồi chạy lại `ingest.py` và `embed_store.py`. Trang PDF có ít hơn 20 ký tự text được coi là trang scan và tự động chạy OCR. Đoạn đọc bằng OCR được đánh dấu `[OCR]` trong phần nguồn.
+OCR đang **tắt** (`ocr: enabled: false` trong `config.yaml`), vì 14 PDF hiện tại đều có chữ, chỉ có 2 trang toàn ảnh trang trí. Muốn dùng OCR: đổi thành `enabled: true`, tải model OCR, bỏ ảnh (`.jpg`, `.png`, ...) hoặc PDF scan vào `docs/` rồi chạy lại `ingest.py` và `embed_store.py`. Trang PDF có ít hơn 20 ký tự text được coi là trang scan và tự động chạy OCR. Đoạn đọc bằng OCR được đánh dấu `[OCR]` trong phần nguồn.
 
 ```bash
 ollama pull qwen2.5vl:7b                            # model OCR, chỉ cần khi có PDF scan hoặc ảnh
@@ -446,7 +472,7 @@ Với Tesseract, `ocr.py` làm đủ các bước tiền xử lý OCR cổ đi�
 
 ## Bộ tài liệu
 
-14 tài liệu công khai, **không dùng dữ liệu khách hàng**. Danh sách đầy đủ (link, giấy phép) ở `docs_sources.yaml`.
+17 tài liệu công khai (14 PDF, 3 DOCX), **không dùng dữ liệu khách hàng**. Danh sách đầy đủ (link, giấy phép) ở `docs_sources.yaml`.
 
 | Chủ đề | Tài liệu | Ngôn ngữ |
 |---|---|---|
@@ -458,8 +484,10 @@ Với Tesseract, `ocr.py` làm đủ các bước tiền xử lý OCR cổ đi�
 | Mạng máy tính | Networking Basics: Subnetting (tự tạo) | en |
 | Hướng dẫn sản phẩm | AquaPure X200 User Manual (tự tạo), Raspberry Pi 5 Product Brief | en |
 | AI | Lewis et al. 2020 (bài báo RAG), Vaswani et al. 2017 (Transformer) | en |
+| Quản lý dự án (DOCX) | HHS Risk Management Plan template, ComplianceDocs Change Management Policy | en |
+| Xử lý tài liệu (DOCX) | Báo cáo chuyên đề về chỉnh sửa bố cục Word (tài liệu minh hoạ, dữ liệu giả định) | **vi** |
 
-Ba tài liệu "tự tạo" (Northwind, AquaPure, Networking Basics) là tài liệu mẫu về một công ty và sản phẩm giả lập, viết riêng cho project để kiểm tra RAG. Cả 14 file đều có trong repo. Tài liệu tự tạo và tài liệu của chính phủ Mỹ là public domain. Raspberry Pi Product Brief (© Raspberry Pi Ltd) và hai bài báo arXiv thuộc bản quyền của tác giả / công ty, được đưa vào chỉ cho mục đích học tập; link gốc nằm trong `docs_sources.yaml`.
+Ba tài liệu "tự tạo" (Northwind, AquaPure, Networking Basics) là tài liệu mẫu về một công ty và sản phẩm giả lập, viết riêng cho project để kiểm tra RAG. Cả 17 file đều có trong repo. Tài liệu tự tạo và tài liệu của chính phủ Mỹ là public domain. Raspberry Pi Product Brief (© Raspberry Pi Ltd) và hai bài báo arXiv thuộc bản quyền của tác giả / công ty, được đưa vào chỉ cho mục đích học tập; link gốc nằm trong `docs_sources.yaml`.
 
 ## Giới hạn và hướng phát triển
 
