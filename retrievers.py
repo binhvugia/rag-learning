@@ -15,7 +15,7 @@ RRF only uses the RANK: score(chunk) = sum over the lists of 1 / (rrf_k + rank).
 Cormack et al. 2009; a large rrf_k makes rank 1 and rank 5 count almost the same.
 
 Needs:  pip install rank-bm25                 (BM25)
-        pip install sentence-transformers     (reranker; downloads the model from Hugging Face the first time)
+        pip install -r requirements-rerank.txt     (reranker; downloads the model from Hugging Face the first time)
 """
 import re
 
@@ -101,7 +101,7 @@ class Reranker:
         try:
             from sentence_transformers import CrossEncoder
         except ImportError:
-            raise SystemExit("sentence-transformers is missing. Run: pip install sentence-transformers "
+            raise SystemExit("sentence-transformers is missing. Run: pip install -r requirements-rerank.txt "
                              "(or skip the reranker with --no-rerank)")
         self.name = model
         self.model = CrossEncoder(model, max_length=max_length)

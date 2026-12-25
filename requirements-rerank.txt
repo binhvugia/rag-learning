@@ -1,0 +1,4 @@
+# Chỉ cần khi bật rerank (config.yaml: rerank: true) hoặc chạy compare_retrieval.py.
+# Để riêng vì kéo theo PyTorch (rất nặng) mà cấu hình mặc định không dùng.
+-r requirements.txt
+sentence-transformers==6.3.0

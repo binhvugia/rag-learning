@@ -1,13 +1,14 @@
-pypdf==7.2.0        # giữ đúng phiên bản: bản khác tách chữ khác (7.4.2 làm đổi 108/974 chunk), số đo không so được nữa
-python-docx>=1.2       # ingest.py: read .docx (Document.iter_inner_content on documents and table cells)
-chromadb==1.5.9      # giữ đúng phiên bản: chroma_db/ trong repo được tạo bằng bản này
-pyyaml>=6.0         # config.yaml, docs_sources.yaml, runs/<time>/config.yaml
-pillow>=10.0        # OCR: open photos/scans and images inside scanned PDFs
-# pytesseract>=0.3  # only if ocr.engine is "tesseract" in config.yaml (also install the Tesseract program)
-rank-bm25>=0.2.2     # week 3: BM25 keyword search (retrievers.py)
-sentence-transformers>=3.0   # week 3: cross-encoder reranker (retrievers.py); pulls in PyTorch, large download
-pytest>=8.0          # tests/
-fastapi>=0.115        # api.py
-uvicorn>=0.30         # chạy api.py
-httpx>=0.27           # app.py gọi API; TestClient trong tests/
-streamlit>=1.50       # app.py
+# Phiên bản được ghim (==): cài lại ở máy khác hay tháng sau vẫn ra đúng bộ đã test. Cần Python 3.11 trở lên.
+# Muốn nâng cấp: đổi số ở đây, chạy pytest và đo lại, rồi commit cùng nhau.
+pypdf==7.2.0          # bản khác tách chữ khác (7.4.2 làm đổi 108/974 chunk), số đo không so được nữa
+python-docx==1.2.0    # ingest.py: đọc .docx
+pillow==13.0.0        # ocr.py: ảnh và ảnh trong PDF scan
+pyyaml==6.0.4         # config.yaml, docs_sources.yaml, log
+chromadb==1.5.9       # đổi bản có thể phải tạo lại index
+rank-bm25==0.2.2      # retrievers.py: BM25
+pydantic==2.14.4      # api.py, eval_generation.py
+fastapi==0.168.4      # api.py
+uvicorn==0.55.0       # chạy api.py
+streamlit==1.69.0     # app.py
+httpx==0.29.0         # app.py gọi API
+# pytesseract         # chỉ khi ocr.engine là "tesseract" trong config.yaml (cần cài cả chương trình Tesseract)
