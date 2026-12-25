@@ -30,10 +30,13 @@ def tokenize(text):
 
 
 # ------------------------------------------------------------------ vector
-def vector_search(col, question, top_k, query_vec=None):
-    """Same as query.retrieve(); pass query_vec to reuse an embedding you already have."""
+def vector_search(col, question, top_k, query_vec=None, sources=None):
+    """Same as query.retrieve(); pass query_vec to reuse an embedding you already have.
+    sources: only search in these files. Chroma filters BEFORE taking the top_k, so the result still has
+    top_k chunks (filtering the finished top_k could leave none)."""
     vec = query_vec if query_vec is not None else embed([question])[0]
-    res = col.query(query_embeddings=[vec], n_results=top_k, include=["documents", "metadatas", "distances"])
+    res = col.query(query_embeddings=[vec], n_results=top_k, where={"source": {"$in": list(sources)}} if sources else None,
+                    include=["documents", "metadatas", "distances"])
     return [{"chunk_id": cid, "text": doc, "distance": dist, **meta}
             for cid, doc, meta, dist in zip(res["ids"][0], res["documents"][0],
                                             res["metadatas"][0], res["distances"][0])]
@@ -60,9 +63,11 @@ class BM25Index:
         return cls(chunks, **kw)
 
 
-def bm25_search(index, question, top_k):
+def bm25_search(index, question, top_k, sources=None):
+    """sources: only rank the chunks of these files (filtered before the cut to top_k, like vector_search)."""
     scores = index.bm25.get_scores(tokenize(question))
-    order = sorted(range(len(scores)), key=lambda i: -scores[i])[:top_k]
+    allowed = [i for i, c in enumerate(index.chunks) if not sources or c["source"] in sources]
+    order = sorted(allowed, key=lambda i: -scores[i])[:top_k]
     return [{**index.chunks[i], "distance": None, "bm25": round(float(scores[i]), 4)} for i in order]
 
 
@@ -80,10 +85,10 @@ def rrf_fuse(rankings, rrf_k=60, top_k=None):
     return [{**first_seen[cid], "rrf": round(score[cid], 5)} for cid in order]
 
 
-def hybrid_search(col, index, question, top_k, candidates=20, rrf_k=60, query_vec=None):
+def hybrid_search(col, index, question, top_k, candidates=20, rrf_k=60, query_vec=None, sources=None):
     """Vector top-`candidates` + BM25 top-`candidates`, fused with RRF, keep top_k."""
-    vec = vector_search(col, question, candidates, query_vec)
-    kw = bm25_search(index, question, candidates)
+    vec = vector_search(col, question, candidates, query_vec, sources)
+    kw = bm25_search(index, question, candidates, sources)
     return rrf_fuse([vec, kw], rrf_k, top_k)
 
 

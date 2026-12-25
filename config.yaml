@@ -35,6 +35,7 @@ prompts_dir: prompts
 runs_dir: runs                 # log mỗi lần chạy
 results_dir: results           # bảng kết quả results_*.csv, report.md, results.csv
 ollama_url: http://localhost:11434
+api_timeout: 120               # api.py: số giây tối đa chờ Ollama ở mỗi lần gọi, quá thì trả 503 (các script khác chờ 600 giây)
 
 # --- Chroma server ---
 # Để trống: các script mở thẳng thư mục chroma_dir (chạy trên Windows).

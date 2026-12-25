@@ -15,7 +15,7 @@ Bạn đặt câu hỏi bằng tiếng Việt hoặc tiếng Anh về một bộ
 
 1. [Ví dụ](#ví-dụ)
 2. [Chạy thử nhanh](#chạy-thử-nhanh): bằng Docker (khuyên dùng) hoặc bằng Python
-3. [Giao diện web](#giao-diện-web)
+3. [Giao diện web](#giao-diện-web) và [API (FastAPI)](#api-fastapi)
 4. [Cách hoạt động](#cách-hoạt-động)
 5. [Kết quả đánh giá](#kết-quả-đánh-giá): baseline trên golden set 21 câu, so sánh tham số
 6. [Cấu trúc thư mục](#cấu-trúc-thư-mục)
@@ -144,7 +144,52 @@ Tên index trên web: **Mặc định** là index chính `pdf_chunks` (chunk 500
 Invoke-RestMethod -Uri http://localhost:8501/api/ask -Method Post -ContentType "application/json; charset=utf-8" -Body '{"question": "How many weeks of FMLA leave can an employee take?"}'
 ```
 
+API đầy đủ hơn (schema rõ ràng, lọc theo tài liệu, streaming): xem [API (FastAPI)](#api-fastapi).
+
 Sau khi chạy `embed_store.py` hoặc `evaluate.py`, mở `/reload` để trang đọc lại index. Trang web chỉ mở cho chính máy đang chạy (`127.0.0.1`).
+
+## API (FastAPI)
+
+`api.py` dùng cùng pipeline và `config.yaml` với `query.py`. Tắt `chunk_viewer.py` trước khi chạy không Docker, vì mỗi lúc chỉ một chương trình được mở thư mục `chroma_db/`.
+
+```bash
+uvicorn api:app --port 8001       # 8000 là cổng của Chroma server, 8501 của trang web, 8502 của giao diện chat
+```
+
+Mở http://localhost:8001/docs để xem schema và gọi thử ngay trên trình duyệt.
+
+| Endpoint | Việc |
+|---|---|
+| `GET /health` | Chroma và Ollama có sẵn sàng không, thiếu model nào. Luôn trả 200; đọc `status` |
+| `GET /documents` | Các file trong index và số chunk |
+| `POST /ask` | `{"question", "top_k", "sources"}` → `{"answer", "sources", "language", "seconds"}` |
+| `POST /ask/stream` | Cùng request, câu trả lời gửi từng phần (Server-Sent Events) |
+
+- `question`: 1–1000 ký tự. `top_k`: 1–20, mặc định theo `config.yaml`. `sources`: danh sách tên file, bỏ trống = tìm trong mọi file.
+- Mỗi nguồn trả về có `file`, `page` (PDF) hoặc `section` (Word), `chunk_id`, `score`.
+- **Lọc theo tài liệu** được áp dụng *trước* khi cắt top-k, ở cả vector lẫn BM25. Lọc sau thì có thể không còn chunk nào.
+
+| Mã lỗi | Khi nào |
+|---|---|
+| 422 | Câu hỏi rỗng hoặc dài hơn 1000 ký tự, `top_k` ngoài khoảng, tên trường sai |
+| 404 | `sources` có file không nằm trong index |
+| 503 | Chưa có index, Ollama không chạy, thiếu model, hoặc chờ quá `api_timeout` giây (`config.yaml`, mặc định 120) |
+
+Thông báo lỗi ngắn, không kèm traceback; chi tiết nằm trong log của uvicorn. Mỗi câu hỏi được ghi vào `runs/<giờ bật API>/log.jsonl` (loại `api`): thời gian, câu hỏi, bộ lọc, chunk đã lấy, số giây từng bước.
+
+### Streaming và `language_guard`
+
+`/ask/stream` gửi 4 loại sự kiện: `token` (`{"text"}`, nhiều lần), `replace` (`{"answer"}`), `done` (`{"sources", "language", "seconds"}`) và `error` (`{"detail"}`).
+
+`language_guard` cần cả câu trả lời mới kiểm tra được, trong khi người dùng đã thấy chữ. Cách xử lý:
+
+1. Chữ được gửi đi ngay khi model viết ra.
+2. Nếu gặp chữ Trung / Nhật / Hàn thì ngừng gửi tiếp, nhưng vẫn đọc hết câu trả lời.
+3. Cuối cùng kiểm tra ngôn ngữ như `/ask`. Nếu sai thì hỏi lại model và gửi `replace`: client phải **thay** toàn bộ chữ đã hiện bằng `answer` này.
+
+Đánh đổi: người dùng có thể thấy câu trả lời sai ngôn ngữ trong vài giây trước khi nó được thay. Bù lại, đa số câu trả lời đúng ngôn ngữ thì hiện ra ngay.
+
+Server chờ có chữ đầu tiên rồi mới bắt đầu stream, nên Ollama tắt vẫn trả 503. Nếu Ollama hỏng giữa chừng thì mã 200 đã gửi đi rồi, nên lỗi được báo bằng sự kiện `error`.
 
 ## Cách hoạt động
 
@@ -305,13 +350,14 @@ Nguyên nhân: model `qwen2.5:7b` phải xử lý 3 ngôn ngữ cùng lúc (prom
 | `config.yaml` | **Mọi tham số**: chunk_size, overlap, top_k, model embedding, model LLM, temperature, phiên bản prompt, đường dẫn, Chroma server, OCR |
 | `config.py` | Đọc và kiểm tra `config.yaml`, mở kết nối tới Chroma (`chroma_client()`) |
 | `prompts/` | System prompt theo phiên bản: `prompt_v1.txt` đến `prompt_v5.txt` (đang dùng: v5); prompt của giám khảo `judge_zero_shot.txt`, `judge_few_shot.txt` |
-| `llm.py` | Gọi Ollama API (embedding và chat), chỉ dùng thư viện chuẩn của Python |
+| `llm.py` | Gọi Ollama API (embedding, chat, chat từng phần), chỉ dùng thư viện chuẩn của Python |
 | `ingest.py` | Đọc PDF, Word và ảnh trong `docs/`, cắt chunk theo từng trang (Word: theo từng mục) (`chunk_text`: cắt đều; `chunk_recursive`: cắt ở cuối đoạn / câu / từ, chọn bằng `chunker` trong `config.yaml`), gán `chunk_id` → `chunks.jsonl` |
 | `ocr.py` | Đọc chữ từ ảnh và trang PDF scan bằng vision model (Ollama) hoặc Tesseract, có cache |
 | `embed_store.py` | Tạo embedding cho từng chunk và lưu vào Chroma |
 | `query.py` | Hỏi đáp: tìm top-k → ghép prompt → gọi LLM → in câu trả lời và nguồn |
 | `run_log.py` | Ghi log mỗi lần chạy ra `runs/<thời gian>/` |
 | `chunk_viewer.py` | Giao diện web: hỏi đáp, API, tài liệu, so sánh index, tìm chunk, chunk đã được dùng |
+| `api.py` | API bằng FastAPI: `/ask`, `/ask/stream`, `/documents`, `/health` |
 | `run_eval.py` | Đánh giá đầy đủ bằng một lệnh (gọi 3 script bên dưới), lặp lại nhiều lần, xuất `results/report.md` và `results/results.csv` |
 | `evaluate.py` | Hỏi bộ câu test, chấm câu trả lời bằng từ khoá và kiểm tra ngôn ngữ, xuất file CSV |
 | `eval_retrieval.py` | Đo phần tìm kiếm: hit@1, hit@k, recall@k, MRR, precision@k, câu trượt, distance top-1 |
@@ -330,7 +376,7 @@ Nguyên nhân: model `qwen2.5:7b` phải xử lý 3 ngôn ngữ cùng lúc (prom
 | `questions.json` | Bộ 10 câu cũ của tuần 1 (`evaluate.py --questions questions.json`) |
 | `Dockerfile`, `docker-compose.yml`, `.dockerignore` | Chạy project bằng Docker: Chroma server, trang web, mọi script |
 | `docs/` | 14 PDF và 3 file Word dùng làm dữ liệu |
-| `tests/` | pytest: cắt chunk, đọc DOCX (`python -m pytest`, không cần Ollama hay index) |
+| `tests/` | pytest: cắt chunk, đọc DOCX, API, lọc theo tài liệu, gọi Ollama (`python -m pytest`, không cần Ollama hay index) |
 | `eval/dev_docx.jsonl` | 4 câu dev về DOCX, tách khỏi `dev.jsonl` để 21 câu cũ vẫn so được với số tuần 3 |
 | `chroma_db/` | Index chính (1062 chunk) khi chạy không dùng Docker. Không đưa lên GitHub: tạo bằng `ingest.py` + `embed_store.py` |
 | `notes/` | Sơ đồ luồng RAG, ghi chú về bản ghi Chroma, phân tích lỗi, thử nghiệm tuần 3 (`tuan3-chunking-truy-xuat.md`, tổng kết `thu-nghiem-tuan3.md`) |
@@ -361,7 +407,7 @@ Hiện có 5 phiên bản prompt. `prompt_v1.txt` là bản đầu tiên. `promp
 
 ### Log mỗi lần chạy: `runs/<thời gian>/`
 
-Mỗi lần chạy `query.py` (cả phiên hỏi liên tục), mỗi lần chạy `evaluate.py` và **mỗi câu hỏi trên trang web** tạo một thư mục, ví dụ `runs/2026-12-07_14-31-26/` (năm-tháng-ngày_giờ-phút-giây, giờ Việt Nam, để thư mục tự xếp theo thời gian). Trường `kind` trong `config.yaml` của log cho biết nguồn: `query`, `evaluate`, `web`, `eval_retrieval`, `judge` (giám khảo LLM) hoặc `run_eval`. Trang `/usage` hiển thị thời gian dạng `14:31:26 07/12/2026`.
+Mỗi lần chạy `query.py` (cả phiên hỏi liên tục), mỗi lần chạy `evaluate.py` và **mỗi câu hỏi trên trang web** tạo một thư mục, ví dụ `runs/2026-12-07_14-31-26/` (năm-tháng-ngày_giờ-phút-giây, giờ Việt Nam, để thư mục tự xếp theo thời gian). Trường `kind` trong `config.yaml` của log cho biết nguồn: `query`, `evaluate`, `web`, `api`, `eval_retrieval`, `judge` (giám khảo LLM) hoặc `run_eval`. Trang `/usage` hiển thị thời gian dạng `14:31:26 07/12/2026`.
 
 | File | Nội dung |
 |---|---|

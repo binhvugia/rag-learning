@@ -104,7 +104,8 @@ class Retriever:
     Every hit gets a cosine `distance` (also BM25-only hits) so logs and metrics work the same for every method.
     After each call, self.last holds what happened: sub-questions and time per step."""
 
-    def __init__(self, col, settings=None):
+    def __init__(self, col, settings=None, bm25=None):
+        """bm25: a BM25Index that is already built, to share one between several Retrievers."""
         s = settings or config.RAW
         self.col = col
         self.method = s.get("retrieval", "vector")
@@ -116,12 +117,20 @@ class Retriever:
         self.candidates = int(s.get("rerank_candidates", 20))
         self.rrf_k = int(s.get("rrf_k", 60))
         self.decompose = bool(s.get("decompose", False))
-        self._bm25 = None
+        self._bm25 = bm25
         self.last = {}
 
     def describe(self):
         return (self.method + (f" + rerank ({self.rerank_model}, {self.candidates} candidates)" if self.rerank else "")
                 + (f" + {self.decompose_prompt}" if self.decompose else ""))
+
+    def warm_up(self):
+        """Load now what the first question would otherwise wait for: the BM25 index and the reranker."""
+        if self.method != "vector":
+            self._bm25_index()
+        if self.rerank:
+            self._reranker()
+        return self
 
     def _bm25_index(self):
         if self._bm25 is None:
@@ -136,14 +145,14 @@ class Retriever:
             _RERANKERS[self.rerank_model] = Reranker(self.rerank_model)
         return _RERANKERS[self.rerank_model]
 
-    def _search(self, question, n, qvec):
+    def _search(self, question, n, qvec, sources=None):
         from retrievers import bm25_search, hybrid_search, vector_search
         if self.method == "vector":
-            return vector_search(self.col, question, n, qvec)
+            return vector_search(self.col, question, n, qvec, sources)
         if self.method == "bm25":
-            return bm25_search(self._bm25_index(), question, n)
+            return bm25_search(self._bm25_index(), question, n, sources)
         return hybrid_search(self.col, self._bm25_index(), question, n, candidates=max(n, self.candidates),
-                             rrf_k=self.rrf_k, query_vec=qvec)
+                             rrf_k=self.rrf_k, query_vec=qvec, sources=sources)
 
     def _fill_distances(self, hits, qvec):
         missing = [h["chunk_id"] for h in hits if h.get("distance") is None]
@@ -155,22 +164,23 @@ class Retriever:
                     h["distance"] = _cosine_distance(qvec, list(emb[h["chunk_id"]]))
         return hits
 
-    def _one(self, question, top_k):
+    def _one(self, question, top_k, sources=None):
         qvec = embed([question])[0]  # also needed for the distance of BM25 hits
         if self.rerank:
             t0 = time.perf_counter()
-            candidates = self._search(question, max(self.candidates, top_k), qvec)
+            candidates = self._search(question, max(self.candidates, top_k), qvec, sources)
             self.last["search_s"] = self.last.get("search_s", 0) + time.perf_counter() - t0
             t0 = time.perf_counter()
             hits = self._reranker().rerank(question, candidates, top_k)
             self.last["rerank_s"] = self.last.get("rerank_s", 0) + time.perf_counter() - t0
         else:
             t0 = time.perf_counter()
-            hits = self._search(question, top_k, qvec)
+            hits = self._search(question, top_k, qvec, sources)
             self.last["search_s"] = self.last.get("search_s", 0) + time.perf_counter() - t0
         return self._fill_distances([dict(h) for h in hits], qvec)
 
-    def __call__(self, question, top_k=None):
+    def __call__(self, question, top_k=None, sources=None):
+        """sources: list of file names to search in (None = all files)."""
         top_k = top_k or config.TOP_K
         self.last = {}
         subs = [question]
@@ -179,9 +189,9 @@ class Retriever:
             subs = decompose_question(question, self.decompose_prompt)
             self.last["decompose_s"] = time.perf_counter() - t0
         if len(subs) <= 1:
-            hits = self._one(question, top_k)
+            hits = self._one(question, top_k, sources)
         else:
-            lists = [self._one(sub, top_k) for sub in subs]
+            lists = [self._one(sub, top_k, sources) for sub in subs]
             hits, seen = [], set()
             for rank in range(top_k):  # take turns: best of each sub-question first
                 for lst in lists:
@@ -265,28 +275,38 @@ def guard_on(prompt, setting=None):
     return LANGUAGE_LINE in prompt
 
 
-def generate(question, hits, prompt, language_guard=None):
+def build_messages(question, hits, prompt, guard):
+    """The messages sent to the LLM. guard: also tell it which language to answer in."""
     user = f"Context:\n{build_context(hits)}\n\nQuestion: {question}"
-    guard = guard_on(prompt, language_guard)
     lang = answer_language(question)
     if guard:
         user += f"\n\n{LANGUAGE_LINE} {lang}"
-    messages = [{"role": "system", "content": system_prompt(prompt, lang)}, {"role": "user", "content": user}]
-    answer = chat(messages).strip()
+    return [{"role": "system", "content": system_prompt(prompt, lang)}, {"role": "user", "content": user}]
 
+
+def fix_language(question, answer, messages, prompt):
+    """The language guard, for an answer that failed language_ok(). Returns the corrected answer.
+    One retry: show the model its answer and ask for a rewrite in the right language only."""
+    lang = answer_language(question)
+    retry = chat(messages + [
+        {"role": "assistant", "content": answer},
+        {"role": "user", "content": f"Your answer is not fully in {lang} (it contains other languages or "
+                                    f"Chinese characters). Rewrite the same answer entirely in {lang}, "
+                                    f"keep the citations, add nothing else."},
+    ]).strip()
+    if language_ok(question, retry) or not CJK.search(retry):
+        answer = retry
+    if VI_SECTION in prompt and CJK.search(answer):
+        answer = translate(answer, lang)  # v4+: never hand Chinese characters to the user
+    return answer
+
+
+def generate(question, hits, prompt, language_guard=None):
+    guard = guard_on(prompt, language_guard)
+    messages = build_messages(question, hits, prompt, guard)
+    answer = chat(messages).strip()
     if guard and not language_ok(question, answer):
-        # One retry: show the model its answer and ask for a rewrite in the right language only.
-        messages += [
-            {"role": "assistant", "content": answer},
-            {"role": "user", "content": f"Your answer is not fully in {lang} (it contains other languages or "
-                                        f"Chinese characters). Rewrite the same answer entirely in {lang}, "
-                                        f"keep the citations, add nothing else."},
-        ]
-        retry = chat(messages).strip()
-        if language_ok(question, retry) or not CJK.search(retry):
-            answer = retry
-        if VI_SECTION in prompt and CJK.search(answer):
-            answer = translate(answer, lang)  # v4+: never hand Chinese characters to the user
+        answer = fix_language(question, answer, messages, prompt)
     return answer
 
 
