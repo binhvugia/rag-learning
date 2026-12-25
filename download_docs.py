@@ -1,4 +1,4 @@
-"""Download the public PDFs listed in docs_sources.yaml into docs/.
+"""Download the public PDF / Word files listed in docs_sources.yaml into docs/.
 
 Usage:
   python download_docs.py            # download what is missing
@@ -15,6 +15,7 @@ import urllib.request
 from pathlib import Path
 
 import yaml
+from docx import Document
 from pypdf import PdfReader
 
 import config
@@ -22,19 +23,26 @@ import config
 SOURCES = Path("docs_sources.yaml")
 
 
-def pages(path):
+MAGIC = {".pdf": b"%PDF", ".docx": b"PK"}  # first bytes of a real file; a block page starts with "<html"
+
+
+def size_label(path):
+    """'12 pages' for a PDF; a .docx has no fixed pages, so count its paragraphs and tables."""
     try:
-        return len(PdfReader(path).pages)
+        if path.suffix.lower() == ".docx":
+            doc = Document(str(path))
+            return f"{len(doc.paragraphs)} paragraphs, {len(doc.tables)} tables"
+        return f"{len(PdfReader(path).pages)} pages"
     except Exception:
-        return "?"
+        return "? pages"
 
 
 def download(url, dest):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (rag-learning; public PDFs for study)"})
     with urllib.request.urlopen(req, timeout=120) as resp:  # follows redirects
         data = resp.read()
-    if not data.startswith(b"%PDF"):
-        raise ValueError("the server did not return a PDF (maybe a web page or a block page)")
+    if not data.startswith(MAGIC[dest.suffix.lower()]):
+        raise ValueError(f"the server did not return a {dest.suffix} file (maybe a web page or a block page)")
     tmp = dest.with_suffix(".part")
     tmp.write_bytes(data)
     tmp.replace(dest)
@@ -58,12 +66,12 @@ def main():
         dest = out_dir / d["file"]
         label = f"{d['file']:<42} [{d['lang']}] {d['topic']}"
         if args.list or "url" not in d or (dest.exists() and not args.force):
-            state = f"OK, {pages(dest)} pages" if dest.exists() else "MISSING"
+            state = f"OK, {size_label(dest)}" if dest.exists() else "MISSING"
             print(f"  {label:<75} {state}")
             continue
         try:
             size = download(d["url"], dest)
-            print(f"  {label:<75} downloaded {size / 1024:.0f} KB, {pages(dest)} pages")
+            print(f"  {label:<75} downloaded {size / 1024:.0f} KB, {size_label(dest)}")
         except (urllib.error.URLError, ValueError, TimeoutError) as e:
             failed.append(d)
             print(f"  {label:<75} FAILED: {e}")

@@ -32,6 +32,7 @@ from pydantic import BaseModel, ValidationError
 
 import config
 from llm import chat
+from query import place
 from run_log import RunLog
 
 LABELS = Path("eval/human_labels.csv")
@@ -108,7 +109,7 @@ def make_labels(run_dir, records, force):
         w.writerow(["run", "id", "type", "question", "expected_answer", "answer", "retrieved_passages",
                     "human_correct", "human_faithful", "note"])
         for r in records:
-            passages = "\n\n".join(f"[{h['rank']}] {h['source']} p.{h['page']}: {h['text']}" for h in r["retrieved"])
+            passages = "\n\n".join(f"[{h['rank']}] {h['source']}, {place(h)}: {h['text']}" for h in r["retrieved"])
             w.writerow([Path(run_dir).name, r["id"], r["type"], r["question"], r["expected_answer"],
                         r["answer"], passages, "", "", ""])
     print(f"Created {LABELS} with {len(records)} answers from {run_dir}.")

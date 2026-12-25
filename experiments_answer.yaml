@@ -87,3 +87,10 @@ experiments:
     language_guard: "on"
     repeat: 2
     hypothesis: "So với full_guard_v5: phần chênh là do rerank. Giữ rerank chỉ nếu hơn ít nhất 2 câu (khoảng 0.1) mà không làm hỏng câu nào, vì tốn thêm khoảng 10 s/câu."
+  - name: full_guard_v5_decompose2
+    decompose: true
+    decompose_prompt: decompose_v2
+    prompt_version: v5
+    language_guard: "on"
+    repeat: 2
+    hypothesis: "Cấu hình (d) = full_guard_v5 + tách câu hỏi với decompose_v2 (câu con luôn nhắc lại tên chủ thể). Câu 21 lấy được đoạn FTC; câu 7 không còn lấy nhầm đoạn OSHA như với decompose_v1. Giữ chỉ nếu hơn full_guard_v5 ít nhất 2 câu và không làm hỏng câu nào."

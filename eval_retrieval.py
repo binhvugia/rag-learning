@@ -9,7 +9,7 @@ Usage:
   python eval_retrieval.py --from-run runs/2026-12-09_15-38-07   # re-score chunks saved in an old log,
                                                                   # no Ollama needed
 
-A retrieved chunk is RELEVANT if its file + page match one of the question's expected sources
+A retrieved chunk is RELEVANT if its file + page (for .docx: file + section) match one of the question's expected sources
 (or one of that source's "alt" places). Questions of type not_in_docs are skipped in the scores.
 
 Metrics (averaged over the questions that have sources):
@@ -32,7 +32,7 @@ from pathlib import Path
 
 import config
 from evaluate import (DEFAULT_QUESTIONS, add_pipeline_args, load_questions, pipeline_overrides, pipeline_tag,
-                      source_matches)
+                      source_label, source_matches)
 from run_log import RunLog
 
 
@@ -146,8 +146,8 @@ def main():
                 **(s or {}))
         rows.append({
             "ID": q["id"], "Type": q["type"], "Question": q["question"],
-            "Expected source": "; ".join(f"{e['file']} p.{e['page']}" + "".join(
-                f" (or {a['file']} p.{a['page']})" for a in e.get("alt", [])) for e in q["expected_sources"]) or "-",
+            "Expected source": "; ".join(source_label(e) + "".join(
+                f" (or {source_label(a)})" for a in e.get("alt", [])) for e in q["expected_sources"]) or "-",
             "Retrieved (rank: chunk_id, distance)": "; ".join(
                 f"{i}: {h['chunk_id']} ({h['distance']:.3f})" for i, h in enumerate(hits, 1)),
             "Relevant": "".join("1" if r else "0" for r in s["relevant"]) if s else "-",

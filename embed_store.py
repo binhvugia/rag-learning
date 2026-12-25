@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 import config
-from ingest import docs_fingerprint
+from ingest import chunk_metadata, docs_fingerprint
 from llm import embed
 
 BATCH_SIZE = 32
@@ -52,9 +52,7 @@ def main():
             ids=[r["chunk_id"] for r in batch],
             documents=[r["text"] for r in batch],
             embeddings=vectors,
-            metadatas=[{"source": r["source"], "page": r["page"], "chunk": r["chunk"],
-                        "ocr": r.get("ocr", False)}
-                       for r in batch],
+            metadatas=[chunk_metadata(r) for r in batch],
         )
         print(f"Embedded {min(start + BATCH_SIZE, len(records))}/{len(records)}")
 

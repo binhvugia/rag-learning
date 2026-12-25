@@ -1,5 +1,6 @@
 # Keep binary files byte-for-byte (no CRLF conversion on Windows)
 *.pdf binary
+*.docx binary
 *.png binary
 *.jpg binary
 *.jpeg binary

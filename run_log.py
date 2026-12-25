@@ -5,7 +5,7 @@ One folder per run (one query.py session or one evaluate.py run):
     config.yaml   the settings actually used (config.yaml + command-line overrides) and index info
     prompt.txt    the exact system prompt sent to the LLM
     log.jsonl     one JSON line per question: question, retrieved chunks (chunk_id, source,
-                  page, distance, score, text), answer, time taken (+ grading for evaluate.py)
+                  page (or section), distance, score, text), answer, time taken (+ grading for evaluate.py)
     summary.json  evaluate.py only: the totals
 """
 import json
@@ -59,7 +59,8 @@ class RunLog:
                 "rank": rank,
                 "chunk_id": h["chunk_id"],
                 "source": h["source"],
-                "page": h["page"],
+                "page": h.get("page"),  # None for .docx, which has "section" instead
+                **({"section": h["section"]} if "section" in h else {}),
                 "distance": round(h["distance"], 4),  # cosine distance from Chroma: smaller = closer
                 "score": round(1 - h["distance"], 4),  # cosine similarity = 1 - distance: larger = closer
                 "ocr": h.get("ocr", False),

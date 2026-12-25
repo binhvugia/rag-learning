@@ -1,7 +1,7 @@
 # Bộ tài liệu cho RAG: chỉ dùng tài liệu CÔNG KHAI, không dùng dữ liệu khách hàng.
-# download_docs.py đọc file này và tải PDF về docs/.
+# download_docs.py đọc file này và tải PDF / DOCX về docs/.
 #
-# commit: true -> file được đưa lên GitHub (tất cả 14 file).
+# commit: true -> file được đưa lên GitHub (tất cả 17 file).
 # Lưu ý: Raspberry Pi và 2 bài báo arXiv có bản quyền của tác giả / công ty, chỉ dùng cho mục đích học tập.
 
 documents:
@@ -108,3 +108,30 @@ documents:
     lang: en
     license: arXiv (bản quyền của tác giả)
     commit: true
+
+  # --- File Word (.docx): không có số trang cố định, trích nguồn theo mục (heading) ---
+  # Link GitHub ghim theo commit để nội dung file (và chunk_id) không tự đổi.
+  - file: hhs_risk_management_plan_template.docx
+    url: https://raw.githubusercontent.com/cisagov/cset/7f9df390da40e872704e590fc12aee2991dfd027/CSETWebApi/CSETWeb_Api/CSETWeb_ApiCore/Documents/RiskMgtPlan_template_HHS.docx
+    title: "Risk Management Plan (mẫu của HHS EPLC, trong repo CSET của CISA)"
+    topic: quản lý rủi ro
+    lang: en
+    license: US Government work (mẫu của US Department of Health and Human Services)
+    commit: true
+    note: có 8 bảng, mục lục, ô gộp và heading rỗng
+  - file: compliancedocs_change_management_policy.docx
+    url: https://raw.githubusercontent.com/ComplianceDocs/compliance-policy-templates/139c85e3652cde490d645dc9d88bee68c5b37dfb/templates/free-change-management-policy-template.docx
+    title: "Change Management Policy (mẫu SOC 2 của ComplianceDocs)"
+    topic: quản lý thay đổi
+    lang: en
+    license: CC BY 4.0 (ComplianceDocs, compliancedocshq.com)
+    commit: true
+    note: không có bảng; nhiều đoạn dùng style không được định nghĩa trong file
+  - file: vndocs_bao_cao_chuyen_de_vi.docx
+    url: https://raw.githubusercontent.com/bGiaHuy/vietnamese-docs-style/9285c91d0370d0defb3f7f210aa8d9e97992545e/assets/examples/from-json-academic-report.docx
+    title: "Báo cáo chuyên đề: chỉnh sửa bố cục tài liệu Word tiếng Việt (tài liệu minh hoạ, dữ liệu giả định)"
+    topic: xử lý tài liệu
+    lang: vi
+    license: MIT (© 2026 bGiaHuy)
+    commit: true
+    note: có 2 bảng

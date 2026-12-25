@@ -22,6 +22,7 @@ def main():
     ap.add_argument("chunk_id", nargs="?", help="e.g. northwind_employee_handbook_p1_c0")
     ap.add_argument("--source", help="file name, e.g. northwind_employee_handbook.pdf")
     ap.add_argument("--page", type=int)
+    ap.add_argument("--section-no", type=int, help=".docx only: section number, the N of <file>_sN_c0")
     ap.add_argument("--db", default=None, help="folder of another index, e.g. eval_db")
     ap.add_argument("--collection", default=config.COLLECTION)
     args = ap.parse_args()
@@ -34,6 +35,8 @@ def main():
         where["source"] = args.source
     if args.page is not None:
         where["page"] = args.page
+    if args.section_no is not None:
+        where["section_no"] = args.section_no
     if len(where) > 1:
         where = {"$and": [{k: v} for k, v in where.items()]}
 
