@@ -88,6 +88,32 @@ def decompose_question(question, prompt_file="decompose_v1"):
     return subs[:3] or [question]
 
 
+REWRITE_SCHEMA = {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"]}
+HISTORY_TURNS = 3      # how many earlier turns the rewriting sees: older ones rarely matter and slow it down
+HISTORY_CHARS = 600    # each earlier answer is cut to this length
+
+
+def rewrite_question(question, history, prompt_file="rewrite_v1"):
+    """Turn a follow-up question ("and for new employees?") into one that can be searched on its own.
+    history: [(question, answer), ...], oldest first. Without history the question is returned unchanged and no
+    LLM is called. A bad rewrite (no JSON, empty, other language) also returns the original question."""
+    if not history:
+        return question
+    talk = "\n".join(f"User: {q}\nAssistant: {a[:HISTORY_CHARS]}" for q, a in history[-HISTORY_TURNS:])
+    path = Path(config.PROMPTS_DIR) / f"{prompt_file}.txt"
+    try:
+        raw = chat([{"role": "system", "content": path.read_text(encoding="utf-8").strip()},
+                    {"role": "user", "content": f"Conversation:\n{talk}\nNew question: {question}"}],
+                   temperature=0, fmt=REWRITE_SCHEMA)
+        new = " ".join(json.loads(raw)["question"].split())
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        print(f"    (rewrite failed: {e})")
+        return question
+    if not new or len(new) > 1000 or answer_language(new) != answer_language(question):
+        return question
+    return new
+
+
 def _cosine_distance(a, b):
     dot = sum(x * y for x, y in zip(a, b))
     na, nb = math.sqrt(sum(x * x for x in a)), math.sqrt(sum(y * y for y in b))
@@ -165,7 +191,9 @@ class Retriever:
         return hits
 
     def _one(self, question, top_k, sources=None):
+        t0 = time.perf_counter()
         qvec = embed([question])[0]  # also needed for the distance of BM25 hits
+        self.last["embed_s"] = self.last.get("embed_s", 0) + time.perf_counter() - t0
         if self.rerank:
             t0 = time.perf_counter()
             candidates = self._search(question, max(self.candidates, top_k), qvec, sources)
@@ -244,6 +272,13 @@ def language_ok(question, answer):
         return False
     is_vi = bool(VIETNAMESE.search(answer))
     return is_vi if answer_language(question) == "Vietnamese" else not is_vi
+
+
+def is_refusal(answer):
+    """True if the whole answer is "I don't know" (the exact sentences the prompts ask for). An answer that covers a
+    part of the question and says the rest is missing is not a refusal: its sources are still evidence."""
+    text = re.sub(r"\[\d+\]", "", answer).replace("’", "'").strip().lower()
+    return text.startswith(("i don't know", "i do not know", "tôi không biết")) and len(text) < 120
 
 
 def system_prompt(prompt, lang):

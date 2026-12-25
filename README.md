@@ -15,7 +15,7 @@ Bạn đặt câu hỏi bằng tiếng Việt hoặc tiếng Anh về một bộ
 
 1. [Ví dụ](#ví-dụ)
 2. [Chạy thử nhanh](#chạy-thử-nhanh): bằng Docker (khuyên dùng) hoặc bằng Python
-3. [Giao diện web](#giao-diện-web) và [API (FastAPI)](#api-fastapi)
+3. [Giao diện chat](#giao-diện-chat-streamlit), [API](#api-fastapi) và [trang xem chunk](#giao-diện-web)
 4. [Cách hoạt động](#cách-hoạt-động)
 5. [Kết quả đánh giá](#kết-quả-đánh-giá): baseline trên golden set 21 câu, so sánh tham số
 6. [Cấu trúc thư mục](#cấu-trúc-thư-mục)
@@ -148,6 +148,27 @@ API đầy đủ hơn (schema rõ ràng, lọc theo tài liệu, streaming): xem
 
 Sau khi chạy `embed_store.py` hoặc `evaluate.py`, mở `/reload` để trang đọc lại index. Trang web chỉ mở cho chính máy đang chạy (`127.0.0.1`).
 
+## Giao diện chat (Streamlit)
+
+Cần API đang chạy (mục dưới). Mở thêm một cửa sổ:
+
+```bash
+streamlit run app.py              # http://localhost:8502
+```
+
+- Câu trả lời hiện dần. Dưới mỗi câu là nguồn (file + trang, hoặc file + mục với Word); bấm vào để đọc đoạn gốc. Câu mà tài liệu không có thì không hiện nguồn.
+- **Hỏi nối tiếp được**, ví dụ "còn nhân viên thử việc thì sao?". LLM viết lại thành câu đủ nghĩa (`prompts/rewrite_v1.txt`) trước khi tìm, và giao diện hiện câu đã viết lại để bạn kiểm tra. Câu đầu tiên không bị viết lại.
+- Thanh bên: trạng thái hệ thống, chọn tài liệu để tìm, số đoạn đưa cho mô hình, xoá hội thoại.
+- Nút **Đúng / Sai** ghi vào `feedback.jsonl` (chỉ để trên máy): câu hỏi, câu viết lại, chunk đã dùng, câu trả lời, đánh giá.
+
+`app.py` chỉ gọi API qua HTTP, không import code RAG. Đổi địa chỉ API bằng biến môi trường `API_URL`.
+
+### Thời gian từng bước
+
+<!-- latency:start -->
+Chưa đo. Bật API rồi chạy `python measure_latency.py --readme`.
+<!-- latency:end -->
+
 ## API (FastAPI)
 
 `api.py` dùng cùng pipeline và `config.yaml` với `query.py`. Tắt `chunk_viewer.py` trước khi chạy không Docker, vì mỗi lúc chỉ một chương trình được mở thư mục `chroma_db/`.
@@ -162,11 +183,14 @@ Mở http://localhost:8001/docs để xem schema và gọi thử ngay trên trì
 |---|---|
 | `GET /health` | Chroma và Ollama có sẵn sàng không, thiếu model nào. Luôn trả 200; đọc `status` |
 | `GET /documents` | Các file trong index và số chunk |
-| `POST /ask` | `{"question", "top_k", "sources"}` → `{"answer", "sources", "language", "seconds"}` |
+| `POST /ask` | `{"question", "top_k", "sources", "history"}` → `{"answer", "sources", "answered", "rewritten_question", "language", "seconds", "steps"}` |
 | `POST /ask/stream` | Cùng request, câu trả lời gửi từng phần (Server-Sent Events) |
+| `POST /feedback` | Lưu đánh giá đúng / sai của một câu trả lời |
 
 - `question`: 1–1000 ký tự. `top_k`: 1–20, mặc định theo `config.yaml`. `sources`: danh sách tên file, bỏ trống = tìm trong mọi file.
-- Mỗi nguồn trả về có `file`, `page` (PDF) hoặc `section` (Word), `chunk_id`, `score`.
+- `history`: các lượt trước, `[{"question", "answer"}]`, cũ trước mới sau. Có `history` thì câu hỏi được viết lại trước khi tìm; `rewritten_question` là câu đã tìm (`null` nếu giữ nguyên).
+- Mỗi nguồn trả về có `file`, `page` (PDF) hoặc `section` (Word), `chunk_id`, `score`, `text`.
+- `answered: false` nghĩa là câu trả lời là "không biết": các nguồn chỉ là đoạn gần nhất, không phải bằng chứng.
 - **Lọc theo tài liệu** được áp dụng *trước* khi cắt top-k, ở cả vector lẫn BM25. Lọc sau thì có thể không còn chunk nào.
 
 | Mã lỗi | Khi nào |
@@ -179,7 +203,7 @@ Thông báo lỗi ngắn, không kèm traceback; chi tiết nằm trong log củ
 
 ### Streaming và `language_guard`
 
-`/ask/stream` gửi 4 loại sự kiện: `token` (`{"text"}`, nhiều lần), `replace` (`{"answer"}`), `done` (`{"sources", "language", "seconds"}`) và `error` (`{"detail"}`).
+`/ask/stream` gửi 5 loại sự kiện: `question` (`{"rewritten_question"}`, chỉ khi câu hỏi được viết lại), `token` (`{"text"}`, nhiều lần), `replace` (`{"answer"}`), `done` (mọi trường của `/ask` trừ `answer`) và `error` (`{"detail"}`).
 
 `language_guard` cần cả câu trả lời mới kiểm tra được, trong khi người dùng đã thấy chữ. Cách xử lý:
 
@@ -357,7 +381,9 @@ Nguyên nhân: model `qwen2.5:7b` phải xử lý 3 ngôn ngữ cùng lúc (prom
 | `query.py` | Hỏi đáp: tìm top-k → ghép prompt → gọi LLM → in câu trả lời và nguồn |
 | `run_log.py` | Ghi log mỗi lần chạy ra `runs/<thời gian>/` |
 | `chunk_viewer.py` | Giao diện web: hỏi đáp, API, tài liệu, so sánh index, tìm chunk, chunk đã được dùng |
-| `api.py` | API bằng FastAPI: `/ask`, `/ask/stream`, `/documents`, `/health` |
+| `app.py`, `.streamlit/config.toml` | Giao diện chat bằng Streamlit, gọi `api.py` qua HTTP |
+| `api.py` | API bằng FastAPI: `/ask`, `/ask/stream`, `/documents`, `/health`, `/feedback` |
+| `measure_latency.py` | Đo thời gian từng bước của 5 câu hỏi qua API → `results/latency.md` |
 | `run_eval.py` | Đánh giá đầy đủ bằng một lệnh (gọi 3 script bên dưới), lặp lại nhiều lần, xuất `results/report.md` và `results/results.csv` |
 | `evaluate.py` | Hỏi bộ câu test, chấm câu trả lời bằng từ khoá và kiểm tra ngôn ngữ, xuất file CSV |
 | `eval_retrieval.py` | Đo phần tìm kiếm: hit@1, hit@k, recall@k, MRR, precision@k, câu trượt, distance top-1 |
@@ -376,7 +402,7 @@ Nguyên nhân: model `qwen2.5:7b` phải xử lý 3 ngôn ngữ cùng lúc (prom
 | `questions.json` | Bộ 10 câu cũ của tuần 1 (`evaluate.py --questions questions.json`) |
 | `Dockerfile`, `docker-compose.yml`, `.dockerignore` | Chạy project bằng Docker: Chroma server, trang web, mọi script |
 | `docs/` | 14 PDF và 3 file Word dùng làm dữ liệu |
-| `tests/` | pytest: cắt chunk, đọc DOCX, API, lọc theo tài liệu, gọi Ollama (`python -m pytest`, không cần Ollama hay index) |
+| `tests/` | pytest: cắt chunk, đọc DOCX, API, giao diện chat, lọc theo tài liệu, gọi Ollama (`python -m pytest`, không cần Ollama hay index) |
 | `eval/dev_docx.jsonl` | 4 câu dev về DOCX, tách khỏi `dev.jsonl` để 21 câu cũ vẫn so được với số tuần 3 |
 | `chroma_db/` | Index chính (1062 chunk) khi chạy không dùng Docker. Không đưa lên GitHub: tạo bằng `ingest.py` + `embed_store.py` |
 | `notes/` | Sơ đồ luồng RAG, ghi chú về bản ghi Chroma, phân tích lỗi, thử nghiệm tuần 3 (`tuan3-chunking-truy-xuat.md`, tổng kết `thu-nghiem-tuan3.md`) |
@@ -441,7 +467,7 @@ Thêm hoặc đổi file trong `docs/` thì chạy lại `ingest.py` và `embed_
 ```bash
 python eval_retrieval.py --questions eval/dev.jsonl        # 21 câu cũ, giờ có thêm chunk DOCX cạnh tranh
 python eval_retrieval.py --questions eval/dev_docx.jsonl   # 4 câu về DOCX
-python -m pytest                                           # test, chạy vài giây
+python -m pytest                                           # test, khoảng 20 giây
 ```
 
 `pypdf` được ghim đúng phiên bản trong `requirements.txt`, vì phiên bản khác tách chữ khác và làm đổi nội dung chunk.
@@ -547,7 +573,7 @@ Ba tài liệu "tự tạo" (Northwind, AquaPure, Networking Basics) là tài li
 - **Không có ngưỡng distance:** luôn lấy đủ top-k, kể cả khi các đoạn không liên quan. Việc từ chối trả lời hoàn toàn dựa vào prompt.
 - **top-k cố định:** câu hỏi cần nhiều đoạn có thể bị thiếu thông tin.
 - **Chỉ tìm theo nghĩa (vector):** tìm từ khóa chính xác (mã sản phẩm, số hiệu) có thể kém. Hybrid search (BM25 + vector) sẽ tốt hơn.
-- **Không có re-ranking và không nhớ hội thoại:** mỗi câu hỏi được xử lý độc lập.
+- **Không có re-ranking và không nhớ hội thoại ở `query.py` và `/api/ask`:** mỗi câu hỏi được xử lý độc lập. Giao diện chat và `api.py` có hội thoại nhiều lượt.
 - **LLM vẫn có thể bịa:** prompt giảm nguy cơ này nhưng không loại bỏ hoàn toàn. Cần kiểm tra trích dẫn.
 - **Tạo lại toàn bộ index** mỗi lần chạy `embed_store.py`. Riêng thêm PDF qua trang Tài liệu thì chỉ embed file mới, nhưng chưa có xoá hay sửa một file đã có trong index.
 - **Lỗi ngôn ngữ của prompt v2:** câu hỏi tiếng Anh đôi khi được trả lời bằng tiếng Việt (xem phần Kết quả).

@@ -52,5 +52,8 @@ ghi-chu-ca-nhan/
 Thumbs.db
 .vscode/
 
+# Đánh giá của người dùng từ giao diện chat: có câu hỏi thật, chỉ để trên máy
+feedback.jsonl
+
 # Log từng lần chạy: chỉ để trên máy (bảng kết quả đã ở results/)
 runs/
