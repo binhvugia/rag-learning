@@ -153,10 +153,10 @@ Sau khi chạy `embed_store.py` hoặc `evaluate.py`, mở `/reload` để trang
 `api.py` dùng cùng pipeline và `config.yaml` với `query.py`. Tắt `chunk_viewer.py` trước khi chạy không Docker, vì mỗi lúc chỉ một chương trình được mở thư mục `chroma_db/`.
 
 ```bash
-uvicorn api:app --port 8502       # cổng 8000 là của Chroma server, 8501 của trang web
+uvicorn api:app --port 8001       # 8000 là cổng của Chroma server, 8501 của trang web, 8502 của giao diện chat
 ```
 
-Mở http://localhost:8502/docs để xem schema và gọi thử ngay trên trình duyệt.
+Mở http://localhost:8001/docs để xem schema và gọi thử ngay trên trình duyệt.
 
 | Endpoint | Việc |
 |---|---|
