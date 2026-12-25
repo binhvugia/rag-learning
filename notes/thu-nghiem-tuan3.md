@@ -173,3 +173,20 @@ Mỗi cấu hình chạy 2 lần trên cùng máy và cùng index 974 chunk. B�
 - Điểm chấm tay nằm ở `results/hand_grades_week4.csv`, hiện do Claude chấm thay và cần người xem lại. Câu 2 và 7 là hai câu ở ranh giới; đổi cách chấm chúng thì b và c thay đổi như nhau nên quyết định không đổi.
 - Cột "đúng ngôn ngữ" dùng chung hàm với language_guard. Kiểm tra độc lập bằng LLM cũng cho 21/21 với b, c, d.
 - Bộ test không chạy lại, để giữ nó là dữ liệu chưa dùng để chọn cấu hình.
+
+## 9. Bộ dev 25 câu và các lỗi tìm ra khi chạy thật (tuần 4, thứ 6)
+
+**25 câu, 2 lần, cấu hình đã chốt, DOCX cắt đều 500 ký tự** (`results/report.md`): từ khoá 19/25 ở cả hai lần; tính cả chấm tay (câu 2, 7, 11 đúng) là 20/25; ngôn ngữ 25/25; not_in_docs 4/4. Sai: 6, 19, 21, 23, 24. Điểm chấm tay do Claude đề xuất, cần người xem lại.
+
+Thêm 3 file Word không làm đổi truy xuất của 21 câu cũ (hit@1 0.778, MRR 0.861).
+
+| Lỗi | Nguyên nhân | Đã sửa | Sau khi sửa |
+|---|---|---|---|
+| Câu 24 sai | Chunk cắt ngang câu có "at least annually" | `docx_chunker: recursive` | Đúng |
+| Câu 23 sai | Chunk cắt đôi hàng của bảng | `docx_chunker: recursive` | **Vẫn sai**: hàng "party" giờ nguyên vẹn nhưng không nằm trong 4 chunk lấy về |
+| "And what is that person responsible for?" không được viết lại | Prompt v1 cho phép giữ nguyên quá dễ | `rewrite_v2`: xác định từ đó chỉ ai trước, rồi mới viết | 4/4 câu nối tiếp được viết lại đúng; câu đổi chủ đề được giữ nguyên |
+| Mỗi lần gọi chậm thêm 2 giây | `localhost` trên Windows | `127.0.0.1` | Embedding 2,09 → 0,07 giây; cả câu p50 18,8 → 16,2 giây |
+
+**Sau khi sửa chỉ chạy lại 4 câu DOCX** (3/4 đúng) và truy xuất của 21 câu cũ (không đổi). Chưa chạy lại đủ 25 câu, nên chưa ghi điểm tổng mới.
+
+**Bài học từ câu 23:** chấm truy xuất theo mục báo hit@1 = 1 dù chunk chứa đáp án không được lấy về, vì cả bảng nằm trong cùng một mục. Muốn thấy lỗi này phải chấm theo `chunk_id`.

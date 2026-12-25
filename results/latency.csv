@@ -1,6 +1,6 @@
 ﻿question,embed_s,search_s,rerank_s,generation_s,first_token_s,seconds,retrieval_s
-How many weeks of FMLA leave can an eligible employee take in a 12-month period?,2.118,0.012,,18.973,10.181,21.1,2.129
-Một subnet /26 có bao nhiêu host sử dụng được?,2.091,0.003,,16.73,16.818,18.83,2.094
-What does it mean when the red light on the AquaPure X200 is flashing?,2.076,0.002,,15.382,12.198,17.46,2.078
-"Trong báo cáo về chỉnh sửa bố cục tài liệu Word, văn bản thuộc profile party dùng cỡ chữ và giãn dòng bao nhiêu?",2.109,0.003,,18.513,17.674,20.63,2.112
-What is the name of the CEO of Northwind Coffee Co.?,2.068,0.003,,10.993,11.821,13.06,2.07
+How many weeks of FMLA leave can an eligible employee take in a 12-month period?,0.072,0.002,,17.535,7.763,17.61,0.074
+Một subnet /26 có bao nhiêu host sử dụng được?,0.065,0.003,,16.203,14.272,16.27,0.067
+What does it mean when the red light on the AquaPure X200 is flashing?,0.077,0.003,,14.946,9.874,15.03,0.079
+"Trong báo cáo về chỉnh sửa bố cục tài liệu Word, văn bản thuộc profile party dùng cỡ chữ và giãn dòng bao nhiêu?",0.066,0.002,,16.154,12.901,16.22,0.068
+What is the name of the CEO of Northwind Coffee Co.?,0.042,0.003,,8.02,6.953,8.07,0.045
