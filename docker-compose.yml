@@ -6,8 +6,8 @@
 #   docker compose down                                tắt (KHÔNG thêm -v: -v xoá luôn index trong volume)
 #
 # Index Chroma nằm trong Docker volume "rag-chroma-data", không phải thư mục chroma_db/ trên máy.
-#   docker compose run --rm seed      chép chroma_db/ (bản trong repo) vào volume, làm một lần
-#   docker compose run --rm export    chép index trong volume ra chroma_db/ (trước khi commit lên GitHub)
+#   docker compose run --rm seed      chép chroma_db/ trên máy (nếu đã tạo ở đó) vào volume
+#   docker compose run --rm export    chép index trong volume ra chroma_db/ trên máy (không đưa lên GitHub)
 #
 # Ollama vẫn chạy trên Windows; các container gọi tới nó qua host.docker.internal.
 

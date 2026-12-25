@@ -50,7 +50,7 @@ I don't know based on the provided documents.
 
 ## Chạy thử nhanh
 
-**Cần có:** [Ollama](https://ollama.com), RAM tối thiểu 8 GB (nên có 16 GB), khoảng 6 GB ổ cứng cho model, và [Docker Desktop](https://www.docker.com/products/docker-desktop/) (cách 1) hoặc Python 3.10 trở lên (cách 2).
+**Cần có:** [Ollama](https://ollama.com), RAM tối thiểu 8 GB (nên có 16 GB), khoảng 6 GB ổ cứng cho model, Python 3.11 trở lên (cách 1) hoặc [Docker Desktop](https://www.docker.com/products/docker-desktop/) (cách 2).
 
 Tải model (làm một lần, Ollama phải đang chạy):
 
@@ -59,30 +59,9 @@ ollama pull bge-m3          # model embedding: biến chữ thành vector, hỗ 
 ollama pull qwen2.5:7b      # model trả lời. Máy yếu: dùng qwen2.5:3b và sửa llm_model trong config.yaml
 ```
 
-Repo có sẵn 14 PDF và 3 file Word trong `docs/`. Index Chroma (`chroma_db/`, 1062 chunk) **không** nằm trong repo vì tạo lại được: lần đầu chạy `ingest.py` rồi `embed_store.py` (lệnh ở từng cách bên dưới).
+Repo có sẵn 14 PDF và 3 file Word trong `docs/`. Index **không** nằm trong repo, nên lần đầu phải tạo bằng `ingest.py` rồi `embed_store.py` (1062 chunk, khoảng 10 phút trên CPU).
 
-### Cách 1: Docker và giao diện web (khuyên dùng)
-
-```bash
-git clone https://github.com/binhvugia/rag-learning.git
-cd rag-learning
-docker compose build              # lần đầu mất vài phút
-docker compose up -d              # bật Chroma server và trang web
-docker compose run --rm app python ingest.py        # lần đầu: chia PDF thành chunk
-docker compose run --rm app python embed_store.py   # lần đầu: tạo index trong Docker volume
-```
-
-Mở **http://localhost:8501/ask** để hỏi. Các trang khác xem ở [Giao diện web](#giao-diện-web).
-
-Hỏi bằng dòng lệnh trong Docker:
-
-```bash
-docker compose run app python query.py "How many weeks of FMLA leave can an employee take?"
-```
-
-Tắt: `docker compose down`. Những lần sau chỉ cần `docker compose up -d`.
-
-### Cách 2: Python trên máy (không dùng Docker)
+### Cách 1: Python trên máy, có giao diện chat (khuyên dùng)
 
 ```bash
 git clone https://github.com/binhvugia/rag-learning.git
@@ -90,15 +69,50 @@ cd rag-learning
 python -m venv venv
 venv\Scripts\activate       # Mac/Linux: source venv/bin/activate
 pip install -r requirements.txt
-python ingest.py            # lần đầu: chia PDF thành chunk
+python ingest.py            # lần đầu: đọc tài liệu, chia thành chunk
 python embed_store.py       # lần đầu: tạo index chroma_db/
+python serve.py             # bật API và giao diện chat
+```
+
+Mở **http://localhost:8502** và hỏi thử: *How many weeks of FMLA leave can an employee take?* Dừng bằng Ctrl+C. Những lần sau chỉ cần `activate` rồi `python serve.py`.
+
+Hỏi bằng dòng lệnh, không cần giao diện (tắt `serve.py` trước, vì mỗi lúc chỉ một chương trình được mở `chroma_db/`):
+
+```bash
 python query.py "How many days of annual leave does a full-time employee get from the third year?"
 ```
 
 Trên Windows PowerShell, nếu lệnh `activate` báo lỗi "running scripts is disabled", chạy lệnh này trước:
 `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`
 
-Cách 2 dùng thư mục `chroma_db/` trên máy, độc lập với index trong Docker volume của cách 1. Tài liệu thêm qua trang web (cách 1) chỉ có trong Docker, cho tới khi chạy `docker compose run --rm export` để chép ra `chroma_db/`.
+### Cách 2: Docker, có trang xem chunk
+
+```bash
+git clone https://github.com/binhvugia/rag-learning.git
+cd rag-learning
+docker compose build              # lần đầu mất vài phút
+docker compose up -d              # bật Chroma server và trang web
+docker compose run --rm app python ingest.py        # lần đầu: chia tài liệu thành chunk
+docker compose run --rm app python embed_store.py   # lần đầu: tạo index trong Docker volume
+```
+
+Mở **http://localhost:8501/ask** để hỏi. Các trang khác xem ở [Giao diện web](#giao-diện-web). Tắt: `docker compose down`. Những lần sau chỉ cần `docker compose up -d`. API và giao diện chat chưa có trong Docker.
+
+Hai cách dùng hai index riêng: cách 1 dùng thư mục `chroma_db/`, cách 2 dùng Docker volume. Tài liệu thêm qua trang web của cách 2 chỉ có trong Docker, cho tới khi chạy `docker compose run --rm export` để chép ra `chroma_db/`.
+
+### Địa chỉ và cổng (`.env`)
+
+Mặc định không cần làm gì. Khi Ollama ở máy khác hoặc cổng đã bị chiếm, chép `.env.example` thành `.env` rồi sửa:
+
+| Biến | Mặc định | Dùng cho |
+|---|---|---|
+| `OLLAMA_URL` | `http://localhost:11434` | mọi script gọi model |
+| `CHROMA_HOST`, `CHROMA_PORT` | trống, `8000` | trống = mở thư mục `chroma_db/`; có giá trị = dùng Chroma server |
+| `API_HOST`, `API_PORT` | `127.0.0.1`, `8001` | `api.py` |
+| `API_URL` | `http://localhost:8001` | `app.py`, `measure_latency.py`: tìm API ở đâu. Đổi `API_PORT` thì đổi cả biến này |
+| `UI_PORT` | `8502` | giao diện chat khi chạy bằng `serve.py` |
+
+Biến đặt sẵn trong hệ thống được ưu tiên hơn `.env`. Những gì ảnh hưởng tới **kết quả** (chunk, model, prompt) nằm trong `config.yaml` và được đưa lên git; những gì thuộc về **từng máy** nằm trong `.env` và không được đưa lên git.
 
 ### Các lệnh khác
 
@@ -150,11 +164,11 @@ Sau khi chạy `embed_store.py` hoặc `evaluate.py`, mở `/reload` để trang
 
 ## Giao diện chat (Streamlit)
 
-Cần API đang chạy (mục dưới). Mở thêm một cửa sổ:
-
 ```bash
-streamlit run app.py              # http://localhost:8502
+python serve.py                   # bật cả API lẫn giao diện -> http://localhost:8502
 ```
+
+Hoặc chạy riêng ở hai cửa sổ: `python api.py` và `streamlit run app.py`.
 
 - Câu trả lời hiện dần. Dưới mỗi câu là nguồn (file + trang, hoặc file + mục với Word); bấm vào để đọc đoạn gốc. Câu mà tài liệu không có thì không hiện nguồn.
 - **Hỏi nối tiếp được**, ví dụ "còn nhân viên thử việc thì sao?". LLM viết lại thành câu đủ nghĩa (`prompts/rewrite_v1.txt`) trước khi tìm, và giao diện hiện câu đã viết lại để bạn kiểm tra. Câu đầu tiên không bị viết lại.
@@ -174,7 +188,7 @@ Chưa đo. Bật API rồi chạy `python measure_latency.py --readme`.
 `api.py` dùng cùng pipeline và `config.yaml` với `query.py`. Tắt `chunk_viewer.py` trước khi chạy không Docker, vì mỗi lúc chỉ một chương trình được mở thư mục `chroma_db/`.
 
 ```bash
-uvicorn api:app --port 8001       # 8000 là cổng của Chroma server, 8501 của trang web, 8502 của giao diện chat
+python api.py                     # cổng 8001 (8000 là của Chroma server, 8501 của trang web, 8502 của giao diện chat)
 ```
 
 Mở http://localhost:8001/docs để xem schema và gọi thử ngay trên trình duyệt.
@@ -259,7 +273,7 @@ Kết quả trên **bộ test** (10 câu):
 | Baseline: prompt v2, vector, 500/50, k 4 | 0.60 | 0.85 | 0.80 | 0.50 | 0.67 | 15 |
 | Prompt v5 + kiểm tra ngôn ngữ bằng code + rerank | **0.80** | **0.90** | **1.00** | **0.88** | **0.94** | 25 |
 
-Giữ chunk fixed 500/50 (không cách chia nào hơn quá một câu). Không giữ hybrid và tách câu hỏi (chưa tốt hơn trên câu trả lời). Chi tiết, bảng từng thí nghiệm và lý do: [notes/thu-nghiem-tuan3.md](notes/thu-nghiem-tuan3.md). Muốn thử rerank: đặt `rerank: true` trong `config.yaml`, cần `sentence-transformers` và tải model khoảng 2,3 GB lần đầu.
+Giữ chunk fixed 500/50 (không cách chia nào hơn quá một câu). Không giữ hybrid và tách câu hỏi (chưa tốt hơn trên câu trả lời). Chi tiết, bảng từng thí nghiệm và lý do: [notes/thu-nghiem-tuan3.md](notes/thu-nghiem-tuan3.md). Muốn thử rerank: đặt `rerank: true` trong `config.yaml`, cần `pip install -r requirements-rerank.txt` và tải model khoảng 2,3 GB lần đầu.
 
 ### Tuần 4: cấu hình đang dùng
 
@@ -401,9 +415,12 @@ Nguyên nhân: model `qwen2.5:7b` phải xử lý 3 ngôn ngữ cùng lúc (prom
 | `docs_sources.yaml` | Danh sách tài liệu: link, ngôn ngữ, chủ đề, giấy phép |
 | `questions.json` | Bộ 10 câu cũ của tuần 1 (`evaluate.py --questions questions.json`) |
 | `Dockerfile`, `docker-compose.yml`, `.dockerignore` | Chạy project bằng Docker: Chroma server, trang web, mọi script |
+| `serve.py` | Bật `api.py` và `app.py` cùng lúc |
+| `envfile.py`, `.env.example` | Địa chỉ và cổng lấy từ biến môi trường hoặc `.env` |
+| `requirements.txt` | Thư viện để chạy, đã ghim phiên bản. `requirements-dev.txt`: thêm pytest. `requirements-rerank.txt`: thêm reranker (kéo theo PyTorch) |
 | `docs/` | 14 PDF và 3 file Word dùng làm dữ liệu |
 | `tests/` | pytest: cắt chunk, đọc DOCX, API, giao diện chat, lọc theo tài liệu, gọi Ollama (`python -m pytest`, không cần Ollama hay index) |
-| `eval/dev_docx.jsonl` | 4 câu dev về DOCX, tách khỏi `dev.jsonl` để 21 câu cũ vẫn so được với số tuần 3 |
+| `eval/dev_docx.jsonl` | 4 câu dev về DOCX, tách khỏi `dev.jsonl` để 21 câu cũ vẫn so được với số tuần 3. `eval/dev25.jsonl` = cả hai bộ gộp lại |
 | `chroma_db/` | Index chính (1062 chunk) khi chạy không dùng Docker. Không đưa lên GitHub: tạo bằng `ingest.py` + `embed_store.py` |
 | `notes/` | Sơ đồ luồng RAG, ghi chú về bản ghi Chroma, phân tích lỗi, thử nghiệm tuần 3 (`tuan3-chunking-truy-xuat.md`, tổng kết `thu-nghiem-tuan3.md`) |
 | `experiments_answer.yaml` | Thí nghiệm phần trả lời tuần 3 (baseline v2, kiểm tra ngôn ngữ, prompt v5, tách câu hỏi, rerank, hybrid, gộp, bộ test) |
@@ -467,7 +484,7 @@ Thêm hoặc đổi file trong `docs/` thì chạy lại `ingest.py` và `embed_
 ```bash
 python eval_retrieval.py --questions eval/dev.jsonl        # 21 câu cũ, giờ có thêm chunk DOCX cạnh tranh
 python eval_retrieval.py --questions eval/dev_docx.jsonl   # 4 câu về DOCX
-python -m pytest                                           # test, khoảng 20 giây
+pip install -r requirements-dev.txt && python -m pytest    # test, khoảng 10-20 giây
 ```
 
 `pypdf` được ghim đúng phiên bản trong `requirements.txt`, vì phiên bản khác tách chữ khác và làm đổi nội dung chunk.
@@ -572,12 +589,12 @@ Ba tài liệu "tự tạo" (Northwind, AquaPure, Networking Basics) là tài li
 - **OCR mất bố cục:** bảng và nhiều cột trong ảnh bị đọc thành dòng chữ liền.
 - **Không có ngưỡng distance:** luôn lấy đủ top-k, kể cả khi các đoạn không liên quan. Việc từ chối trả lời hoàn toàn dựa vào prompt.
 - **top-k cố định:** câu hỏi cần nhiều đoạn có thể bị thiếu thông tin.
-- **Chỉ tìm theo nghĩa (vector):** tìm từ khóa chính xác (mã sản phẩm, số hiệu) có thể kém. Hybrid search (BM25 + vector) sẽ tốt hơn.
-- **Không có re-ranking và không nhớ hội thoại ở `query.py` và `/api/ask`:** mỗi câu hỏi được xử lý độc lập. Giao diện chat và `api.py` có hội thoại nhiều lượt.
+- **Mặc định chỉ tìm theo nghĩa (vector):** tìm từ khóa chính xác (mã sản phẩm, số hiệu) có thể kém. BM25, hybrid và rerank đã có (`config.yaml`) nhưng tắt, vì chưa cải thiện câu trả lời đủ nhiều trên bộ dev.
+- **Câu hỏi cần ghép nhiều nguồn vẫn hay sai:** câu dev 6, 19, 21.
+- **Câu hỏi nối tiếp được viết lại bằng LLM** nên có thể bị viết sai ý. Giao diện hiện câu đã viết lại để người dùng nhận ra. `query.py` và trang `/ask` không có hội thoại.
 - **LLM vẫn có thể bịa:** prompt giảm nguy cơ này nhưng không loại bỏ hoàn toàn. Cần kiểm tra trích dẫn.
 - **Tạo lại toàn bộ index** mỗi lần chạy `embed_store.py`. Riêng thêm PDF qua trang Tài liệu thì chỉ embed file mới, nhưng chưa có xoá hay sửa một file đã có trong index.
-- **Lỗi ngôn ngữ của prompt v2:** câu hỏi tiếng Anh đôi khi được trả lời bằng tiếng Việt (xem phần Kết quả).
-- **Bộ test chỉ hỏi về 3 tài liệu mẫu**, chưa đo 11 tài liệu công khai mới.
+- **Bộ câu hỏi còn nhỏ** (25 câu dev, 10 câu test): chênh lệch một câu chưa nói được gì.
 - **Giao diện web không có đăng nhập**, chỉ dùng trên máy cá nhân.
 
-**Hướng phát triển:** thêm câu hỏi test cho 11 tài liệu mới, chấm truy xuất theo `chunk_id` thay vì theo trang, prompt v3 sửa lỗi ngôn ngữ, chia chunk theo câu hoặc đoạn văn (chunk 1000/100 đang cho kết quả tốt nhất), thêm ngưỡng distance, hybrid search, re-ranking, xoá/cập nhật tài liệu trên giao diện web, triển khai lên server có đăng nhập, và so sánh với bản dùng LlamaIndex hoặc LangChain.
+**Hướng phát triển:** thêm câu hỏi multi vào bộ dev rồi đo lại rerank, thêm ngưỡng distance, đưa API và giao diện chat vào Docker, dùng `feedback.jsonl` để bổ sung bộ dev, xoá / cập nhật tài liệu trên giao diện, triển khai lên server có đăng nhập, so sánh với bản dùng LlamaIndex hoặc LangChain.
