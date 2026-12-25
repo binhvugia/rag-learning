@@ -1,7 +1,8 @@
 """Chat page for the RAG API (Streamlit).
 
-Run:  uvicorn api:app --port 8001        (window 1)
-      streamlit run app.py               (window 2)  -> http://localhost:8502
+Run:  python serve.py           starts the API and this page  -> http://localhost:8502
+or    python api.py             (window 1)
+      streamlit run app.py      (window 2)
 
 This file knows nothing about RAG: it only calls the API over HTTP (address in the environment variable API_URL).
 Streamlit runs the whole file again after every click or question. What must survive that is in st.session_state:
@@ -14,6 +15,9 @@ import os
 import httpx
 import streamlit as st
 
+import envfile
+
+envfile.load()
 API_URL = os.environ.get("API_URL", "http://localhost:8001").rstrip("/")
 # Waiting for the first words can take long (the model may still be loading); a connection is made at once or never.
 TIMEOUT = httpx.Timeout(300, connect=5)
@@ -43,7 +47,7 @@ def call(method, path, **kwargs):
     try:
         response = httpx.request(method, API_URL + path, timeout=TIMEOUT, **kwargs)
     except httpx.HTTPError:
-        raise ApiError(f"Không kết nối được API ở {API_URL}. Chạy: `uvicorn api:app --port 8001`")
+        raise ApiError(f"Không kết nối được API ở {API_URL}. Bật API: `python api.py`")
     if response.is_error:
         raise ApiError(explain(response))
     return response.json()
@@ -84,7 +88,7 @@ def stream_answer(payload, turn, on_rewrite):
     except httpx.TimeoutException:
         raise ApiError("Chờ quá lâu mà chưa có câu trả lời. Hãy hỏi lại.")
     except httpx.HTTPError:
-        raise ApiError(f"Mất kết nối với API ở {API_URL}. Kiểm tra cửa sổ đang chạy uvicorn.")
+        raise ApiError(f"Mất kết nối với API ở {API_URL}. Kiểm tra cửa sổ đang chạy API.")
     if "sources" not in turn:
         raise ApiError("Câu trả lời bị ngắt giữa chừng. Hãy hỏi lại.")
 

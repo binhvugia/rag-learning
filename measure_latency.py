@@ -1,6 +1,6 @@
 """Where does the time of one question go? Ask the running API 5 questions and show the seconds per step.
 
-Usage:  uvicorn api:app --port 8001      (window 1)
+Usage:  python api.py                    (window 1)
         python measure_latency.py        (window 2; --readme also puts the table into README.md)
 
 One extra question is asked first and not counted: with it Ollama loads the models into memory, which happens once
@@ -71,7 +71,7 @@ def main():
             rows.append(ask(q))
             print(f"{rows[-1]['seconds']:6.1f} s  {q}")
     except httpx.HTTPError as e:
-        raise SystemExit(f"Can't reach the API at {API_URL} ({e}). Run: uvicorn api:app --port 8001")
+        raise SystemExit(f"Can't reach the API at {API_URL} ({e}). Run: python api.py")
 
     out = Path(config.RESULTS_DIR)
     fields = ["question"] + [k for k, _ in STEPS] + ["retrieval_s"]

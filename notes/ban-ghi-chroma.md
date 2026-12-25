@@ -22,7 +22,7 @@ Lưu ý: `get()` mặc định **không** trả về embedding (vì nặng). Ph�
 
 ## Bản ghi mẫu
 
-Đọc từ index chính `chroma_db/` (có sẵn trong repo): collection `pdf_chunks`, 974 bản ghi, dựng từ 14 PDF với chunk 500 / overlap 50 và model `bge-m3`. Chạy `python inspect_chunk.py northwind_employee_handbook_p1_c0` sẽ thấy đúng bản ghi này.
+Đọc từ index chính `chroma_db/` (tạo bằng `ingest.py` + `embed_store.py`; số liệu dưới đây ghi ở tuần 1): collection `pdf_chunks`, 974 bản ghi, dựng từ 14 PDF với chunk 500 / overlap 50 và model `bge-m3`. Chạy `python inspect_chunk.py northwind_employee_handbook_p1_c0` sẽ thấy đúng bản ghi này.
 
 ```text
 id        : northwind_employee_handbook_p1_c0

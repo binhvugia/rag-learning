@@ -8,11 +8,14 @@ import os
 import time
 from pathlib import Path
 
+import envfile
+
 try:
     import yaml
 except ImportError:
     raise SystemExit("PyYAML is missing. Run: pip install -r requirements.txt")
 
+envfile.load()  # .env: addresses and ports of this machine
 CONFIG_FILE = Path(os.environ.get("RAG_CONFIG", "config.yaml"))
 
 # Parameters that must be in config.yaml (the ones that change results and must be logged)

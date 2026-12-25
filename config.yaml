@@ -35,7 +35,7 @@ prompts_dir: prompts
 runs_dir: runs                 # log mỗi lần chạy
 feedback_file: feedback.jsonl  # đánh giá đúng / sai từ giao diện chat (app.py), chỉ để trên máy
 results_dir: results           # bảng kết quả results_*.csv, report.md, results.csv
-ollama_url: http://localhost:11434
+ollama_url: http://localhost:11434   # địa chỉ riêng của từng máy: đặt trong .env (OLLAMA_URL), đừng sửa ở đây
 api_timeout: 120               # api.py: số giây tối đa chờ Ollama ở mỗi lần gọi, quá thì trả 503 (các script khác chờ 600 giây)
 
 # --- Chroma server ---

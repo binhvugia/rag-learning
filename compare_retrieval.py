@@ -15,7 +15,7 @@ Usage:
   python compare_retrieval.py --no-rerank                        # without sentence-transformers
   python compare_retrieval.py --reranker BAAI/bge-reranker-base  # smaller reranker (English/Chinese only)
 
-Needs Ollama (bge-m3), pip install rank-bm25 sentence-transformers. The reranker model is downloaded from
+Needs Ollama (bge-m3), pip install -r requirements-rerank.txt. The reranker model is downloaded from
 Hugging Face the first time (bge-reranker-v2-m3 ~2.3 GB).
 Outputs (tag = cs<size>_ov<overlap>[_recursive]_<questions>):
   results/retrieval_topk_<tag>.csv                 part A

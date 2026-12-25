@@ -266,12 +266,25 @@ def answer_language(question):
     return "English"
 
 
+WORD = re.compile(r"[^\W\d_]+")
+EN_WORDS = set("the an is are was were be of to in and or for on at by with from that this it its not no you your can may must "
+               "should do does based provided documents have has who which what when how if as".split())
+
+
 def language_ok(question, answer):
-    """False if the answer has Chinese/Japanese/Korean characters or is not in the question's language."""
+    """False if the answer has Chinese/Japanese/Korean characters or is not in the question's language.
+
+    Counts words instead of looking for a single Vietnamese letter, because names keep their letters in any language:
+    "The CEO is Nguyễn Văn An" is English. Vietnamese words = words with Vietnamese letters that are not capitalised
+    (so not names); English words = common small words. An answer without either ("62 host [1]") fits both."""
     if CJK.search(answer):
         return False
-    is_vi = bool(VIETNAMESE.search(answer))
-    return is_vi if answer_language(question) == "Vietnamese" else not is_vi
+    words = WORD.findall(answer)
+    vietnamese = sum(bool(VIETNAMESE.search(w)) and not w[0].isupper() for w in words)
+    english = sum(w.lower() in EN_WORDS for w in words)
+    if answer_language(question) == "Vietnamese":
+        return vietnamese > english or (vietnamese == english == 0 and len(words) <= 6)
+    return vietnamese == 0 or (vietnamese < 3 and vietnamese <= english)
 
 
 def is_refusal(answer):

@@ -1,4 +1,6 @@
 venv/
+.env
+feedback.jsonl
 .git/
 __pycache__/
 docs/
