@@ -161,7 +161,7 @@ flowchart LR
     end
     subgraph QRY["Querying: /ask, /api/ask, query.py"]
         Q["Câu hỏi"] -->|"bge-m3"| R["Top-4 chunk"]
-        R -->|"prompt v2"| L["qwen2.5:7b"] --> ANS["Trả lời + nguồn"]
+        R -->|"prompt v5"| L["qwen2.5:7b"] --> ANS["Trả lời + nguồn"]
         ANS --> LOG["Log runs/ và trang /usage"]
     end
     D -.-> R
@@ -188,9 +188,22 @@ Kết quả trên **bộ test** (10 câu):
 | Cấu hình | Đúng (từ khoá) | Giám khảo correct | Ngôn ngữ đúng | hit@1 | MRR | s/câu |
 |---|---|---|---|---|---|---|
 | Baseline: prompt v2, vector, 500/50, k 4 | 0.60 | 0.85 | 0.80 | 0.50 | 0.67 | 15 |
-| **Cấu hình ứng viên** (chưa là mặc định, chờ đo đủ 21 câu dev): prompt v5 + kiểm tra ngôn ngữ bằng code + rerank | **0.80** | **0.90** | **1.00** | **0.88** | **0.94** | 25 |
+| Prompt v5 + kiểm tra ngôn ngữ bằng code + rerank | **0.80** | **0.90** | **1.00** | **0.88** | **0.94** | 25 |
 
-Giữ chunk fixed 500/50 (không cách chia nào hơn quá một câu). Không giữ hybrid và tách câu hỏi (chưa tốt hơn trên câu trả lời). Chi tiết, bảng từng thí nghiệm và lý do: [notes/thu-nghiem-tuan3.md](notes/thu-nghiem-tuan3.md). Rerank cần `sentence-transformers` và tải model khoảng 2,3 GB lần đầu; muốn nhanh hơn đặt `rerank: false` trong `config.yaml`.
+Giữ chunk fixed 500/50 (không cách chia nào hơn quá một câu). Không giữ hybrid và tách câu hỏi (chưa tốt hơn trên câu trả lời). Chi tiết, bảng từng thí nghiệm và lý do: [notes/thu-nghiem-tuan3.md](notes/thu-nghiem-tuan3.md). Muốn thử rerank: đặt `rerank: true` trong `config.yaml`, cần `sentence-transformers` và tải model khoảng 2,3 GB lần đầu.
+
+### Tuần 4: cấu hình đang dùng
+
+Đo trên đủ 21 câu dev, mỗi cấu hình 2 lần, có chấm tay các câu mà từ khoá và giám khảo khác nhau:
+
+| Cấu hình | Đúng nội dung | Đúng và đúng ngôn ngữ câu hỏi | s/câu |
+|---|---|---|---|
+| Baseline v2 | 18/21 | 10/21 | 18–23 |
+| **Prompt v5 + `language_guard` (đang dùng)** | 18/21 | **18/21** | 20–22 |
+| Như trên + rerank | 19/21 | 19/21 | 33–36 |
+| Như trên + decompose_v2 (không rerank) | 17/21 | 17/21 | 30–33 |
+
+Rerank tắt mặc định vì chỉ hơn 1 câu mà chậm thêm khoảng 14 giây/câu. Lý do đầy đủ: mục 8 của [notes/thu-nghiem-tuan3.md](notes/thu-nghiem-tuan3.md).
 
 ### Baseline tuần 2: golden set 21 câu
 
@@ -291,7 +304,7 @@ Nguyên nhân: model `qwen2.5:7b` phải xử lý 3 ngôn ngữ cùng lúc (prom
 |---|---|
 | `config.yaml` | **Mọi tham số**: chunk_size, overlap, top_k, model embedding, model LLM, temperature, phiên bản prompt, đường dẫn, Chroma server, OCR |
 | `config.py` | Đọc và kiểm tra `config.yaml`, mở kết nối tới Chroma (`chroma_client()`) |
-| `prompts/` | System prompt theo phiên bản: `prompt_v1.txt` đến `prompt_v4.txt` (đang dùng: v4, prompt riêng cho tiếng Anh và tiếng Việt); prompt của giám khảo `judge_zero_shot.txt`, `judge_few_shot.txt` |
+| `prompts/` | System prompt theo phiên bản: `prompt_v1.txt` đến `prompt_v5.txt` (đang dùng: v5); prompt của giám khảo `judge_zero_shot.txt`, `judge_few_shot.txt` |
 | `llm.py` | Gọi Ollama API (embedding và chat), chỉ dùng thư viện chuẩn của Python |
 | `ingest.py` | Đọc PDF và ảnh trong `docs/`, cắt chunk theo từng trang (`chunk_text`: cắt đều; `chunk_recursive`: cắt ở cuối đoạn / câu / từ, chọn bằng `chunker` trong `config.yaml`), gán `chunk_id` → `chunks.jsonl` |
 | `ocr.py` | Đọc chữ từ ảnh và trang PDF scan bằng vision model (Ollama) hoặc Tesseract, có cache |
@@ -309,6 +322,7 @@ Nguyên nhân: model `qwen2.5:7b` phải xử lý 3 ngôn ngữ cùng lúc (prom
 | `run_experiments.py`, `experiments.yaml` | Thí nghiệm chunking (tuần 3): chạy `eval_retrieval.py` cho từng thí nghiệm trong `experiments.yaml`, ghi `results/experiments.csv` và `results/experiments.md` |
 | `retrievers.py` | Các cách tìm chunk: vector, BM25 (`rank_bm25`), hybrid (RRF), reranker cross-encoder |
 | `compare_retrieval.py` | So sánh top_k 2/4/6/8 và 5 cách truy xuất trên bộ dev: điểm, thời gian mỗi câu, câu được sửa / bị làm hỏng |
+| `compare_full_dev.py` | Tuần 4: so 4 cấu hình trên đủ 21 câu dev, từng câu được cứu / bị hỏng, dùng điểm chấm tay trong `results/hand_grades_week4.csv` → `results/full_dev_compare.md` |
 | `check_progress.py` | Xem tiến độ của `evaluate.py` / `run_experiments.py` đang chạy |
 | `inspect_chunk.py` | Mở một bản ghi trong Chroma (`collection.get`) và in mọi trường |
 | `download_docs.py` | Tải các PDF công khai trong `docs_sources.yaml` về `docs/` |
@@ -337,9 +351,9 @@ Mọi tham số ảnh hưởng tới kết quả nằm trong `config.yaml`, khô
 | `embedding_model` | `bge-m3` | Model biến chữ thành vector | `embed_store.py` (`query.py` dừng lại nếu index dùng model khác) |
 | `llm_model` | `qwen2.5:7b` | Model viết câu trả lời | không cần |
 | `temperature` | 0 | Độ ngẫu nhiên khi sinh chữ. 0 = chạy lại cho cùng kết quả | không cần |
-| `prompt_version` | `v4` | Dùng file `prompts/prompt_v4.txt`. Từ v3, code tự xác định ngôn ngữ trả lời theo câu hỏi và hỏi lại nếu câu trả lời lẫn chữ Trung | không cần |
+| `prompt_version` | `v5` | Dùng file `prompts/prompt_v5.txt`. Từ v3, code tự xác định ngôn ngữ trả lời theo câu hỏi và hỏi lại nếu câu trả lời lẫn chữ Trung | không cần |
 
-Hiện có 4 phiên bản prompt. `prompt_v1.txt` là bản đầu tiên. `prompt_v2.txt` sửa lỗi chèn tiếng Trung và câu "không biết" thừa (xem [Phân tích lỗi từ log](#phân-tích-lỗi-từ-log-prompt-v1-và-v2)), nhưng vẫn có lúc lẫn tiếng Trung ở câu hỏi về thuật ngữ AI. `prompt_v3.txt`: code ghi thêm dòng `Answer language: English/Vietnamese` cạnh câu hỏi và hỏi lại nếu câu trả lời có chữ Trung. `prompt_v4.txt` (đang dùng): thêm prompt riêng bằng tiếng Việt cho câu hỏi tiếng Việt, ví dụ mẫu, và một bước dịch cuối nếu vẫn còn chữ Trung. Muốn thử prompt mới thì tạo file `prompts/prompt_v5.txt`, giữ nguyên các bản cũ để so sánh, rồi chạy `python run_eval.py --prompt-version v5`.
+Hiện có 5 phiên bản prompt. `prompt_v1.txt` là bản đầu tiên. `prompt_v2.txt` sửa lỗi chèn tiếng Trung và câu "không biết" thừa (xem [Phân tích lỗi từ log](#phân-tích-lỗi-từ-log-prompt-v1-và-v2)), nhưng vẫn có lúc lẫn tiếng Trung ở câu hỏi về thuật ngữ AI. `prompt_v3.txt`: code ghi thêm dòng `Answer language: English/Vietnamese` cạnh câu hỏi và hỏi lại nếu câu trả lời có chữ Trung. `prompt_v5.txt` (đang dùng): bỏ ví dụ trùng chủ đề với bộ câu hỏi, đọc hết các đoạn trước khi nói "không biết". `prompt_v4.txt`: thêm prompt riêng bằng tiếng Việt cho câu hỏi tiếng Việt, ví dụ mẫu, và một bước dịch cuối nếu vẫn còn chữ Trung. Muốn thử prompt mới thì tạo file `prompts/prompt_v5.txt`, giữ nguyên các bản cũ để so sánh, rồi chạy `python run_eval.py --prompt-version v5`.
 
 `evaluate.py` nhận `--chunk-size`, `--overlap`, `--top-k`, `--prompt-version` để ghi đè tạm thời. Muốn dùng hẳn một file cấu hình khác: `RAG_CONFIG=exp.yaml python evaluate.py` (PowerShell: `$env:RAG_CONFIG="exp.yaml"`).
 

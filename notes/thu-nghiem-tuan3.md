@@ -140,3 +140,36 @@ Cho mini project chạy trên máy cá nhân, chất lượng và đúng ngôn n
 | Sheet tuần 3 (nhật ký, cấu hình baseline, sửa nhãn dev, bộ test) còn trống; bộ test chạy trước khi LM duyệt | Đã chuẩn bị nội dung cho 4 sheet; điền vào SharePoint để LM duyệt |
 | Commit gom hàng trăm file log `runs/` | `runs/` đưa vào `.gitignore` và bỏ khỏi git; bảng kết quả vẫn ở `results/`. Tách commit code, cấu hình và kết quả |
 
+## 8. Chốt cấu hình trên đủ 21 câu dev (tuần 4, thứ 2)
+
+Mỗi cấu hình chạy 2 lần trên cùng máy và cùng index 974 chunk. Bảng từng câu: `results/full_dev_compare.md` (tạo bằng `python compare_full_dev.py`).
+
+| | Cấu hình | Từ khoá | Giám khảo | Đúng (có chấm tay) | Đúng **và** đúng ngôn ngữ | hit@1 | MRR | s/câu (2 lần) |
+|---|---|---|---|---|---|---|---|---|
+| a | baseline v2 | 17 | 18 / 17 | 18 | **10** | 0.778 | 0.861 | 18.5 / 22.7 |
+| **b** | **v5 + language_guard** | 17 | 17 | 18 | **18** | 0.778 | 0.861 | 22.2 / 19.7 |
+| c | b + rerank | 18 | 18 | 19 | **19** | 1.000 | 1.000 | 36.4 / 33.4 |
+| d | b + decompose_v2 | 16 | 19 | 17 | **17** | 0.778 | 0.861 | 33.0 / 30.4 |
+
+**Câu được cứu và câu bị hỏng** (tính theo "đúng và đúng ngôn ngữ"):
+
+| So sánh | Cứu | Hỏng | direct (12) | not_in_docs (3) |
+|---|---|---|---|---|
+| b so với a | 1, 2, 8, 10, 11, 14, 15, 18 | không có | 7 → 12 | 2 → 3 |
+| c so với a | 1, 2, 6, 8, 10, 11, 14, 15, 18 | không có | 7 → 12 | 2 → 3 |
+| c so với b | 6 | không có | 12 → 12 | 3 → 3 |
+| d so với b | không có | 7 | 12 → 12 | 3 → 3 |
+
+**Quyết định: chọn b.** `config.yaml`: `prompt_version: v5`, `language_guard: "on"`, `rerank: false`, `decompose: false`.
+
+- **v5 + language_guard: bật.** Không làm hỏng câu nào. Cả 8 câu được cứu trước đây đúng nội dung nhưng sai ngôn ngữ, nên cải thiện này là về ngôn ngữ, không phải về độ chính xác của nội dung (a và b cùng 18/21).
+- **Rerank: tắt.** Truy xuất tốt hơn rõ (hit@1 0.778 → 1.000) nhưng câu trả lời chỉ hơn 1 câu (câu 6), thấp hơn ngưỡng 2 câu đặt trước khi chạy. Mỗi câu chậm thêm khoảng 14 giây. Trên 21 câu, 1 câu chưa đủ để phân biệt với nhiễu. Nên đo lại khi bộ dev có thêm câu multi.
+- **decompose_v2: tắt.** Lấy được đoạn FTC cho câu 21 nhưng câu trả lời vẫn thiếu ý, và làm hỏng câu 7 (nói tài liệu không có tỷ lệ 3%).
+- **Còn sai với cấu hình b:** câu 6 (thiếu đoạn "15,000 THB"), 19 (thiếu điều kiện 12 tháng, 1.250 giờ, 75 dặm), 21 (không lấy được đoạn FTC).
+
+**Độ tin cậy của các số này**
+- Hai lần chạy của b, c, d chỉ khác chữ ở câu 19, và câu đó sai ở cả hai lần. Với a, câu trả lời giống hệt; riêng giám khảo đổi ý ở câu 18.
+- Giám khảo sai ở 3 kiểu: tin câu "tài liệu không có" (câu 6), chấm sai một câu trả lời đúng hoàn toàn (câu 11 của b), và khen câu trả lời thiếu ý (câu 21 của d).
+- Điểm chấm tay nằm ở `results/hand_grades_week4.csv`, hiện do Claude chấm thay và cần người xem lại. Câu 2 và 7 là hai câu ở ranh giới; đổi cách chấm chúng thì b và c thay đổi như nhau nên quyết định không đổi.
+- Cột "đúng ngôn ngữ" dùng chung hàm với language_guard. Kiểm tra độc lập bằng LLM cũng cho 21/21 với b, c, d.
+- Bộ test không chạy lại, để giữ nó là dữ liệu chưa dùng để chọn cấu hình.

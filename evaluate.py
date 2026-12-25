@@ -103,12 +103,13 @@ def add_pipeline_args(ap):
     ap.add_argument("--rerank", choices=["on", "off"], help=f"default from config.yaml: {config.RAW.get('rerank', False)}")
     ap.add_argument("--rerank-candidates", type=int)
     ap.add_argument("--decompose", choices=["on", "off"], help=f"default from config.yaml: {config.RAW.get('decompose', False)}")
+    ap.add_argument("--decompose-prompt", help="prompts/<name>.txt used by --decompose, e.g. decompose_v2")
 
 
 def pipeline_overrides(args):
     onoff = lambda v: None if v is None else v == "on"
     return {"retrieval": args.retrieval, "rerank": onoff(args.rerank), "rerank_candidates": args.rerank_candidates,
-            "decompose": onoff(args.decompose)}
+            "decompose": onoff(args.decompose), "decompose_prompt": args.decompose_prompt}
 
 
 def pipeline_tag(settings):
@@ -119,7 +120,8 @@ def pipeline_tag(settings):
     if settings.get("rerank"):
         tag += "_rerank"
     if settings.get("decompose"):
-        tag += "_decompose"
+        prompt = settings.get("decompose_prompt") or "decompose_v1"
+        tag += "_decompose" if prompt == "decompose_v1" else f"_{prompt}"  # v1 keeps the old file names
     return tag
 
 
