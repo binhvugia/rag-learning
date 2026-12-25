@@ -247,6 +247,8 @@ def main():
         out += f"_lg{args.language_guard}"
     if args.prompt_version:
         out += f"_{args.prompt_version}"
+    if args.questions not in (DEFAULT_QUESTIONS, "eval/dev.jsonl"):  # these two never had their name in the file name
+        out += "_" + Path(args.questions).stem
     if args.ids:
         out += "_ids" + "-".join(str(i) for i in args.ids)  # don't overwrite the full-set results
     out = Path(config.RESULTS_DIR) / (out + ".csv")
