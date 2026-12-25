@@ -33,6 +33,7 @@ chroma_dir: chroma_db          # nơi Chroma lưu index
 collection: pdf_chunks
 prompts_dir: prompts
 runs_dir: runs                 # log mỗi lần chạy
+feedback_file: feedback.jsonl  # đánh giá đúng / sai từ giao diện chat (app.py), chỉ để trên máy
 results_dir: results           # bảng kết quả results_*.csv, report.md, results.csv
 ollama_url: http://localhost:11434
 api_timeout: 120               # api.py: số giây tối đa chờ Ollama ở mỗi lần gọi, quá thì trả 503 (các script khác chờ 600 giây)

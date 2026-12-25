@@ -68,6 +68,7 @@ PROMPTS_DIR = RAW.get("prompts_dir", "prompts")
 RUNS_DIR = RAW.get("runs_dir", "runs")
 RESULTS_DIR = RAW.get("results_dir", "results")  # every results_*.csv, report.md, results.csv
 OLLAMA_URL = RAW.get("ollama_url", "http://localhost:11434")
+FEEDBACK_FILE = RAW.get("feedback_file", "feedback.jsonl")  # ratings from the chat app (POST /feedback)
 API_TIMEOUT = int(RAW.get("api_timeout") or 120)  # api.py: seconds to wait for Ollama
 CHROMA_HOST = RAW.get("chroma_host") or ""
 CHROMA_PORT = int(RAW.get("chroma_port") or 8000)
