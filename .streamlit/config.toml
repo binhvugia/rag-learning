@@ -6,3 +6,9 @@ headless = true
 
 [browser]
 gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+primaryColor = "#1f6feb"  # cùng màu với chunk_viewer.py
