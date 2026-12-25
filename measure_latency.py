@@ -22,7 +22,7 @@ import httpx
 
 import config
 
-API_URL = os.environ.get("API_URL", "http://localhost:8001").rstrip("/")
+API_URL = os.environ.get("API_URL", "http://127.0.0.1:8001").rstrip("/")
 WARM_UP = "What is the refund policy?"
 QUESTIONS = [
     "How many weeks of FMLA leave can an eligible employee take in a 12-month period?",

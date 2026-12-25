@@ -88,12 +88,14 @@ def decompose_question(question, prompt_file="decompose_v1"):
     return subs[:3] or [question]
 
 
-REWRITE_SCHEMA = {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"]}
+# refers_to comes first: the model has to work out what "that person" means before it writes the question
+REWRITE_SCHEMA = {"type": "object", "properties": {"refers_to": {"type": "string"}, "question": {"type": "string"}},
+                  "required": ["refers_to", "question"]}
 HISTORY_TURNS = 3      # how many earlier turns the rewriting sees: older ones rarely matter and slow it down
 HISTORY_CHARS = 600    # each earlier answer is cut to this length
 
 
-def rewrite_question(question, history, prompt_file="rewrite_v1"):
+def rewrite_question(question, history, prompt_file="rewrite_v2"):
     """Turn a follow-up question ("and for new employees?") into one that can be searched on its own.
     history: [(question, answer), ...], oldest first. Without history the question is returned unchanged and no
     LLM is called. A bad rewrite (no JSON, empty, other language) also returns the original question."""

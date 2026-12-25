@@ -27,9 +27,7 @@
 | 4 | What is the name of the CEO of Northwind Coffee Co.? | **Không có trong tài liệu**: nói không biết, không hiện nguồn | I don't know... |
 | 5 | What is the overtime pay rate on public holidays at Northwind, and what is the yearly limit for training courses? | **Câu còn trả lời sai** | 2 lần lương giờ; 15,000 THB mỗi năm |
 
-**Vì sao câu 5 sai:** đáp án nằm ở hai trang. Truy xuất lấy được đoạn "2 times" nhưng không lấy được đoạn "15,000 THB". Model 7B thấy thiếu một nửa thì trả lời "không biết" cho cả câu, dù prompt yêu cầu trả lời phần có. Bật rerank thì câu này đúng (đo tuần 4), nhưng mỗi câu chậm thêm khoảng 14 giây.
-
-Câu 1, 4, 5 đã đo nhiều lần trên bộ dev. **Câu 2 và 3 cần thử trước trên máy sẽ demo**; nếu câu 3 bị viết lại sai ý thì đổi sang: "What is the risk owner responsible for?".
+**Vì sao câu 5 sai:** đáp án nằm ở hai trang. Truy xuất lấy được đoạn "2 times" nhưng không lấy được đoạn "15,000 THB", nên hệ thống trả lời đúng nửa đầu và nói tài liệu không có hạn mức đào tạo. Câu "tài liệu không có" này là sai: tài liệu có, chỉ là không được tìm thấy. Bật rerank thì lấy được đoạn đó (đo tuần 4), nhưng mỗi câu chậm thêm khoảng 14 giây.
 
 ## Câu LM có thể hỏi
 

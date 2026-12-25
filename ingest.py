@@ -136,13 +136,13 @@ def doc_files(docs_dir=config.DOCS_DIR):
 
 
 def docs_fingerprint(docs_dir=config.DOCS_DIR):
-    """Hash of every PDF / .docx / image in docs/ (name + content) and the OCR settings.
+    """Hash of every PDF / .docx / image in docs/ (name + content), the OCR settings and docx_chunker.
     If any file is added, removed or changed, the fingerprint changes and the index must be rebuilt."""
     h = hashlib.sha256()
     for f in doc_files(docs_dir):
         h.update(f.name.encode("utf-8"))
         h.update(hashlib.sha256(f.read_bytes()).digest())
-    h.update(f"{config.OCR_ENABLED}|{config.OCR_ENGINE}|{config.OCR_MIN_CHARS}".encode("utf-8"))
+    h.update(f"{config.OCR_ENABLED}|{config.OCR_ENGINE}|{config.OCR_MIN_CHARS}|{config.DOCX_CHUNKER}".encode("utf-8"))
     return h.hexdigest()
 
 
@@ -289,21 +289,25 @@ def load_pages(docs_dir=config.DOCS_DIR):
 
 
 def build_records(size=config.CHUNK_SIZE, overlap=config.CHUNK_OVERLAP, docs_dir=config.DOCS_DIR, stats=None,
-                  chunker=config.CHUNKER):
+                  chunker=config.CHUNKER, docx_chunker=config.DOCX_CHUNKER):
     """Read every page (or .docx section), chunk it on its own (so each chunk keeps an exact page number or
     section name) and return the list of chunk records. Used by ingest.py and evaluate.py.
     chunker: "fixed" (chunk_text, cut every size-overlap chars) or "recursive" (chunk_recursive).
+    docx_chunker: the same choice for .docx. "recursive" by default: load_docx gives clean paragraphs and table rows,
+    and a row cut in two separates a value from what it belongs to.
     If `stats` is a dict, fill it with source -> [pages, chunks, ocr_pages]."""
-    if chunker not in CHUNKERS:
-        sys.exit(f"Unknown chunker '{chunker}'. Use one of: {', '.join(CHUNKERS)}")
+    for name in (chunker, docx_chunker):
+        if name not in CHUNKERS:
+            sys.exit(f"Unknown chunker '{name}'. Use one of: {', '.join(CHUNKERS)}")
     records, owner = [], {}
     for pg in load_pages(docs_dir):
         if stats is not None:
             s = stats.setdefault(pg["source"], [0, 0, 0])
             s[0] += 1
             s[2] += pg["ocr"]
-        page_text = pg["lines"] if chunker == "recursive" else pg["text"]
-        for i, text in enumerate(CHUNKERS[chunker](page_text, size, overlap)):
+        how = docx_chunker if pg["page"] is None else chunker
+        page_text = pg["lines"] if how == "recursive" else pg["text"]
+        for i, text in enumerate(CHUNKERS[how](page_text, size, overlap)):
             cid = chunk_id(pg["source"], pg["page"], i, pg.get("section_no"))
             if cid in owner:  # e.g. report.pdf and report.png -> both give report_p1_c0
                 sys.exit(f"Duplicate chunk_id '{cid}' from '{owner[cid]}' and '{pg['source']}'. "

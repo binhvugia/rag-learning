@@ -50,7 +50,7 @@ def test_table_stays_in_place_and_rows_repeat_the_header(handbook):
 
 @pytest.mark.parametrize("chunker", ["fixed", "recursive"])
 def test_chunks_do_not_cross_headings_and_keep_all_text(handbook, chunker):
-    records = ingest.build_records(120, 20, handbook.parent, chunker=chunker)
+    records = ingest.build_records(120, 20, handbook.parent, docx_chunker=chunker)
     own_words = {"2. Quyền lợi > 2.1 Nghỉ phép": "thâm niên", "2. Quyền lợi > 2.2 Bảo hiểm": "y tế", "3. Kỷ luật": "sa thải"}
     for r in records:
         for section, word in own_words.items():
@@ -60,6 +60,21 @@ def test_chunks_do_not_cross_headings_and_keep_all_text(handbook, chunker):
         doc = Document(str(handbook))
         cells = [c.text for t in doc.tables for row in t.rows for c in row.cells]
         assert set(re.findall(r"\w+", " ".join([p.text for p in doc.paragraphs] + cells))) <= found
+
+
+def test_table_rows_are_not_cut_in_two(tmp_path):
+    """Cut in the middle of a row, "Loại: B" and "Cỡ chữ: 14" end up in different chunks, and the LLM picks another row's value."""
+    doc = Document()
+    table = doc.add_table(rows=1, cols=3)
+    for cell, text in zip(table.rows[0].cells, ("Loại", "Mô tả", "Cỡ chữ")):
+        cell.text = text
+    for name, size in (("A", 11), ("B", 14), ("C", 13)):
+        for cell, text in zip(table.add_row().cells, (name, "mô tả khá dài " * 8, str(size))):
+            cell.text = text
+    doc.save(str(tmp_path / "bang.docx"))
+    chunks = [r["text"] for r in ingest.build_records(200, 20, tmp_path)]
+    for name, size in (("A", 11), ("B", 14), ("C", 13)):
+        assert any(f"Loại: {name} |" in c and f"Cỡ chữ: {size}." in c for c in chunks)
 
 
 def test_chunk_ids_are_unique_and_stable(handbook):

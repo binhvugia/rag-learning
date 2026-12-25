@@ -59,7 +59,7 @@ ollama pull bge-m3          # model embedding: biến chữ thành vector, hỗ 
 ollama pull qwen2.5:7b      # model trả lời. Máy yếu: dùng qwen2.5:3b và sửa llm_model trong config.yaml
 ```
 
-Repo có sẵn 14 PDF và 3 file Word trong `docs/`. Index **không** nằm trong repo, nên lần đầu phải tạo bằng `ingest.py` rồi `embed_store.py` (1062 chunk, khoảng 10 phút trên CPU).
+Repo có sẵn 14 PDF và 3 file Word trong `docs/`. Index **không** nằm trong repo, nên lần đầu phải tạo bằng `ingest.py` rồi `embed_store.py` (1076 chunk, khoảng 10 phút trên CPU).
 
 ### Cách 1: Python trên máy, có giao diện chat (khuyên dùng)
 
@@ -106,11 +106,13 @@ Mặc định không cần làm gì. Khi Ollama ở máy khác hoặc cổng đ�
 
 | Biến | Mặc định | Dùng cho |
 |---|---|---|
-| `OLLAMA_URL` | `http://localhost:11434` | mọi script gọi model |
+| `OLLAMA_URL` | `http://127.0.0.1:11434` | mọi script gọi model |
 | `CHROMA_HOST`, `CHROMA_PORT` | trống, `8000` | trống = mở thư mục `chroma_db/`; có giá trị = dùng Chroma server |
 | `API_HOST`, `API_PORT` | `127.0.0.1`, `8001` | `api.py` |
-| `API_URL` | `http://localhost:8001` | `app.py`, `measure_latency.py`: tìm API ở đâu. Đổi `API_PORT` thì đổi cả biến này |
+| `API_URL` | `http://127.0.0.1:8001` | `app.py`, `measure_latency.py`: tìm API ở đâu. Đổi `API_PORT` thì đổi cả biến này |
 | `UI_PORT` | `8502` | giao diện chat khi chạy bằng `serve.py` |
+
+Dùng `127.0.0.1`, không dùng `localhost`: trên Windows, `localhost` có thể làm mỗi lần gọi chậm thêm khoảng 2 giây.
 
 Biến đặt sẵn trong hệ thống được ưu tiên hơn `.env`. Những gì ảnh hưởng tới **kết quả** (chunk, model, prompt) nằm trong `config.yaml` và được đưa lên git; những gì thuộc về **từng máy** nằm trong `.env` và không được đưa lên git.
 
@@ -171,7 +173,7 @@ python serve.py                   # bật cả API lẫn giao diện -> http://l
 Hoặc chạy riêng ở hai cửa sổ: `python api.py` và `streamlit run app.py`.
 
 - Câu trả lời hiện dần. Dưới mỗi câu là nguồn (file + trang, hoặc file + mục với Word); bấm vào để đọc đoạn gốc. Câu mà tài liệu không có thì không hiện nguồn.
-- **Hỏi nối tiếp được**, ví dụ "còn nhân viên thử việc thì sao?". LLM viết lại thành câu đủ nghĩa (`prompts/rewrite_v1.txt`) trước khi tìm, và giao diện hiện câu đã viết lại để bạn kiểm tra. Câu đầu tiên không bị viết lại.
+- **Hỏi nối tiếp được**, ví dụ "còn nhân viên thử việc thì sao?". LLM viết lại thành câu đủ nghĩa (`prompts/rewrite_v2.txt`) trước khi tìm, và giao diện hiện câu đã viết lại để bạn kiểm tra. Câu đầu tiên không bị viết lại.
 - Thanh bên: trạng thái hệ thống, chọn tài liệu để tìm, số đoạn đưa cho mô hình, xoá hội thoại.
 - Nút **Đúng / Sai** ghi vào `feedback.jsonl` (chỉ để trên máy): câu hỏi, câu viết lại, chunk đã dùng, câu trả lời, đánh giá.
 
@@ -248,7 +250,7 @@ RAG có hai giai đoạn:
 ```mermaid
 flowchart LR
     subgraph IDX["Indexing: ingest.py + embed_store.py"]
-        A["14 PDF + 3 DOCX trong docs/"] -->|"pypdf / python-docx, chunk 500/50"| C["1062 chunk + chunk_id"]
+        A["14 PDF + 3 DOCX trong docs/"] -->|"pypdf / python-docx, chunk 500/50"| C["1076 chunk + chunk_id"]
         C -->|"bge-m3"| D[("Chroma server<br/>volume rag-chroma-data")]
     end
     subgraph QRY["Querying: /ask, /api/ask, query.py"]
@@ -430,7 +432,7 @@ Nguyên nhân: model `qwen2.5:7b` phải xử lý 3 ngôn ngữ cùng lúc (prom
 | `docs/` | 14 PDF và 3 file Word dùng làm dữ liệu |
 | `tests/` | pytest: cắt chunk, đọc DOCX, API, giao diện chat, lọc theo tài liệu, gọi Ollama (`python -m pytest`, không cần Ollama hay index) |
 | `eval/dev_docx.jsonl` | 4 câu dev về DOCX, tách khỏi `dev.jsonl` để 21 câu cũ vẫn so được với số tuần 3. `eval/dev25.jsonl` = cả hai bộ gộp lại |
-| `chroma_db/` | Index chính (1062 chunk) khi chạy không dùng Docker. Không đưa lên GitHub: tạo bằng `ingest.py` + `embed_store.py` |
+| `chroma_db/` | Index chính (1076 chunk) khi chạy không dùng Docker. Không đưa lên GitHub: tạo bằng `ingest.py` + `embed_store.py` |
 | `notes/` | Sơ đồ luồng RAG, ghi chú về bản ghi Chroma, phân tích lỗi, thử nghiệm tuần 3 (`tuan3-chunking-truy-xuat.md`, tổng kết `thu-nghiem-tuan3.md`) |
 | `experiments_answer.yaml` | Thí nghiệm phần trả lời tuần 3 (baseline v2, kiểm tra ngôn ngữ, prompt v5, tách câu hỏi, rerank, hybrid, gộp, bộ test) |
 | `results/` | Mọi bảng kết quả: `results_*.csv` của `evaluate.py`, `eval_retrieval.py` (`results_retrieval_*`), `eval_generation.py` (`results_judge_*`); `report.md` và `results.csv` của lần chạy `run_eval.py` gần nhất |
@@ -484,6 +486,7 @@ File Word không lưu số trang: trang bị ngắt ở đâu tuỳ font, máy i
 
 - **Metadata:** chunk của DOCX có `section` và `section_no`, không có `page`. Chunk của PDF giữ nguyên như cũ.
 - **chunk_id:** `<tên file>_s<số thứ tự mục>_c<số thứ tự trong mục>`, cố định giữa các lần chạy khi file không đổi. Thêm một heading ở giữa file thì số của các mục phía sau tăng lên.
+- **Không cắt đôi hàng của bảng hay câu** (`docx_chunker: recursive` trong `config.yaml`; PDF vẫn cắt đều 500 ký tự). Cắt đều làm tên hàng nằm ở một chunk, giá trị ở chunk sau, và LLM lấy nhầm giá trị của hàng khác.
 - **Chunk không cắt ngang heading.** Tên mục nằm ở đầu chunk đầu tiên của mục nên tìm theo tên mục được. Các chunk sau chỉ có tên mục trong metadata; ghép tên mục vào mọi chunk trước khi embed là một thí nghiệm nên đo riêng.
 - **Bảng** nằm đúng vị trí trong mục, mỗi hàng một dòng, lặp lại tên cột: `Thâm niên: Từ 3 năm | Số ngày: 15.` Nhờ vậy chunk chỉ có nửa sau của bảng vẫn hiểu được.
 - **Giới hạn:** heading phải dùng style Heading (hoặc có outline level). Chữ in đậm giả làm heading được coi là đoạn thường. Không đọc header/footer, text box, hình ảnh và số tự động của danh sách. Mục lục được bỏ qua.

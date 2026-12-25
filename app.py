@@ -18,7 +18,7 @@ import streamlit as st
 import envfile
 
 envfile.load()
-API_URL = os.environ.get("API_URL", "http://localhost:8001").rstrip("/")
+API_URL = os.environ.get("API_URL", "http://127.0.0.1:8001").rstrip("/")
 # Waiting for the first words can take long (the model may still be loading); a connection is made at once or never.
 TIMEOUT = httpx.Timeout(300, connect=5)
 

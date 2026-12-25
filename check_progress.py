@@ -12,7 +12,7 @@ import sqlite3
 from pathlib import Path
 
 import config
-from ingest import chunk_text, clean, doc_files, load_docx
+from ingest import CHUNKERS, chunk_text, clean, doc_files, load_docx
 
 from pypdf import PdfReader
 
@@ -26,7 +26,9 @@ def expected_chunks(size, overlap):
         if f.suffix.lower() == ".pdf":
             texts = [clean(page.extract_text() or "") for page in PdfReader(f).pages]
         elif f.suffix.lower() == ".docx":
-            texts = [section["text"] for section in load_docx(f)]
+            how = config.DOCX_CHUNKER
+            n += sum(len(CHUNKERS[how](s["lines"] if how == "recursive" else s["text"], size, overlap)) for s in load_docx(f))
+            continue
         else:
             continue
         n += sum(len(chunk_text(text, size, overlap)) for text in texts)

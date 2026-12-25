@@ -26,7 +26,7 @@ def wait_for_api(process, url):
 
 def main():
     env = {**os.environ, "API_PORT": API_PORT}
-    env.setdefault("API_URL", f"http://localhost:{API_PORT}")
+    env.setdefault("API_URL", f"http://127.0.0.1:{API_PORT}")
     processes = [subprocess.Popen([sys.executable, "api.py"], env=env)]
     try:
         if not wait_for_api(processes[0], f"http://127.0.0.1:{API_PORT}/health"):
