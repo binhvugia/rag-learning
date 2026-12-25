@@ -350,8 +350,6 @@ Nguyên nhân: model `qwen2.5:7b` phải xử lý 3 ngôn ngữ cùng lúc (prom
 | `config.yaml` | **Mọi tham số**: chunk_size, overlap, top_k, model embedding, model LLM, temperature, phiên bản prompt, đường dẫn, Chroma server, OCR |
 | `config.py` | Đọc và kiểm tra `config.yaml`, mở kết nối tới Chroma (`chroma_client()`) |
 | `prompts/` | System prompt theo phiên bản: `prompt_v1.txt` đến `prompt_v5.txt` (đang dùng: v5); prompt của giám khảo `judge_zero_shot.txt`, `judge_few_shot.txt` |
-| `llm.py` | Gọi Ollama API (embedding và chat), chỉ dùng thư viện chuẩn của Python |
-| `prompts/` | System prompt theo phiên bản: `prompt_v1.txt` đến `prompt_v4.txt` (đang dùng: v4, prompt riêng cho tiếng Anh và tiếng Việt); prompt của giám khảo `judge_zero_shot.txt`, `judge_few_shot.txt` |
 | `llm.py` | Gọi Ollama API (embedding, chat, chat từng phần), chỉ dùng thư viện chuẩn của Python |
 | `ingest.py` | Đọc PDF, Word và ảnh trong `docs/`, cắt chunk theo từng trang (Word: theo từng mục) (`chunk_text`: cắt đều; `chunk_recursive`: cắt ở cuối đoạn / câu / từ, chọn bằng `chunker` trong `config.yaml`), gán `chunk_id` → `chunks.jsonl` |
 | `ocr.py` | Đọc chữ từ ảnh và trang PDF scan bằng vision model (Ollama) hoặc Tesseract, có cache |
